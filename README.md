@@ -22,13 +22,16 @@ Semua data sumber (URL halaman, URL media, header) hanya disimpan untuk kebutuha
 
 ## Menyiapkan Convex
 
-1. Login dan buat deployment Convex di folder ini:
+> Penting: deployment harus **cloud**, bukan anonymous lokal. Kalau `.env.local` berisi `CONVEX_URL=http://127.0.0.1:3210`, worker GitHub Actions tidak akan bisa terhubung. Login dulu lewat `npx convex login` sebelum membuat deployment.
+
+1. Login dan buat deployment cloud Convex di folder ini:
 
    ```bash
+   npx convex login
    npx convex dev --once
    ```
 
-   Langkah ini juga membuat tipe di `convex/_generated/`.
+   Langkah ini juga membuat tipe di `convex/_generated/`. Pastikan `CONVEX_URL` yang dihasilkan diawali `https://`.
 
 2. Set dua token di deployment Convex. Gunakan nilai acak panjang dan berbeda. Jangan menaruh token di repo.
 

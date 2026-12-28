@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import type { Id } from "./_generated/dataModel";
 import { mutation } from "./_generated/server";
 import { assertCollectorToken } from "./lib/auth";
 import { ensureJob } from "./lib/jobs";
@@ -163,7 +164,7 @@ export const applyAnimeDetail = mutation({
       )
       .unique();
 
-    let animeId;
+    let animeId: Id<"anime">;
     if (sourceLink) {
       animeId = sourceLink.animeId;
     } else {
@@ -227,7 +228,7 @@ export const applyAnimeDetail = mutation({
         )
         .unique();
 
-      let episodeId;
+      let episodeId: Id<"episodes">;
       if (existingEpisode) {
         episodeId = existingEpisode._id;
         await ctx.db.patch(episodeId, {

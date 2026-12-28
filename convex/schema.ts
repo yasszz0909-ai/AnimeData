@@ -120,6 +120,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_status_nextRunAt", ["status", "nextRunAt"])
+    .index("by_status_type_nextRunAt", ["status", "type", "nextRunAt"])
     .index("by_status_leaseUntil", ["status", "leaseUntil"])
     .index("by_sourceKey_status", ["sourceKey", "status"])
     .index("by_dedupeKey", ["dedupeKey"]),

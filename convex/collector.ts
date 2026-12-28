@@ -23,14 +23,6 @@ export const claimJobs = mutation({
       30 * 60 * 1000
     );
 
-    const due = await ctx.db
-      .query("jobs")
-      .withIndex("by_status_nextRunAt", (q) =>
-        q.eq("status", "QUEUED").lte("nextRunAt", now)
-      )
-      .order("asc")
-      .take(limit);
-
     const expired = await ctx.db
       .query("jobs")
       .withIndex("by_status_leaseUntil", (q) =>
@@ -39,7 +31,26 @@ export const claimJobs = mutation({
       .order("asc")
       .take(limit);
 
-    const selected = [...due, ...expired].slice(0, limit);
+    const selected = [...expired];
+
+    // Finish verification first so an anime can become PLAYABLE before we
+    // spend time collecting more detail. Discovery is the lowest priority.
+    for (const type of ["verify", "detail", "discover"] as const) {
+      if (selected.length >= limit) break;
+
+      const due = await ctx.db
+        .query("jobs")
+        .withIndex("by_status_type_nextRunAt", (q) =>
+          q
+            .eq("status", "QUEUED")
+            .eq("type", type)
+            .lte("nextRunAt", now)
+        )
+        .order("asc")
+        .take(limit - selected.length);
+      selected.push(...due);
+    }
+
     const claimed = [] as Array<Record<string, unknown>>;
 
     for (const job of selected) {
