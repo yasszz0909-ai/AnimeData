@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: animehub-collector-extra
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
