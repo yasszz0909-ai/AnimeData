@@ -85,6 +85,21 @@ async function seedInitialJobs() {
       });
     }
   }
+
+  // Failed verification jobs are retryable when a host or an episode page is
+  // temporarily unavailable. Requeue only after a cooldown, and only for
+  // sources that this worker is allowed to access.
+  const requeued = await client.mutation(
+    api.collector.requeueFailedVerifications,
+    {
+      token: collectorToken,
+      olderThanMs: 6 * 60 * 60 * 1000,
+      sourceKeys: SUPPORTED_SOURCE_KEYS.filter(isSourceAllowed),
+    }
+  );
+  if (requeued?.requeued) {
+    console.log(`Requeue ${requeued.requeued} verifikasi yang sebelumnya gagal`);
+  }
 }
 
 async function enqueueNextPage(
@@ -319,27 +334,6 @@ async function main() {
         } catch (completeError) {
           console.error(
             `Gagal melewati job ${job.id}: ${errorMessage(completeError)}`
-          );
-        }
-        lastActivityAt = Date.now();
-        continue;
-      }
-
-      // Legacy verification jobs from older collector runs can keep a title
-      // stuck for hours because every retry re-downloads a dead embed page.
-      // Give a fresh job one real attempt, then retire it so the queue can
-      // move on to current discovery and detail work. A later sync can queue
-      // the same episode again once it is stale.
-      if (job.type === "verify" && job.attempts >= 2) {
-        const message = "Verifikasi lama dibuang setelah satu percobaan gagal";
-        failed += 1;
-        console.log(`Buang ${job.id}: ${message}`);
-        try {
-          await markVerificationFailure(job, message);
-          await completeJob(job, "FAILED", message);
-        } catch (completeError) {
-          console.error(
-            `Gagal membuang job ${job.id}: ${errorMessage(completeError)}`
           );
         }
         lastActivityAt = Date.now();

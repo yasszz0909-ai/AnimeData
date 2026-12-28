@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import { query } from "./_generated/server";
 import { mutation } from "./_generated/server";
 import { assertCollectorToken } from "./lib/auth";
 import { ensureJob } from "./lib/jobs";
@@ -98,6 +99,129 @@ export const enqueueJob = mutation({
       payload: args.payload,
       nextRunAt: args.nextRunAt,
     });
+  },
+});
+
+export const stats = query({
+  args: {
+    token: v.string(),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const [animeRows, episodeRows, jobRows, streamRows] = await Promise.all([
+      ctx.db.query("anime").collect(),
+      ctx.db.query("episodes").collect(),
+      ctx.db.query("jobs").collect(),
+      ctx.db.query("streams").collect(),
+    ]);
+
+    const countBy = <T extends string>(values: T[]) => {
+      const counts: Record<string, number> = {};
+      for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
+      return counts;
+    };
+
+    const jobsBySourceType: Record<string, number> = {};
+    const queuedBySourceType: Record<string, number> = {};
+    const failedBySourceType: Record<string, number> = {};
+    const errors: Record<string, number> = {};
+
+    for (const job of jobRows) {
+      const key = `${job.sourceKey}:${job.type}`;
+      jobsBySourceType[key] = (jobsBySourceType[key] ?? 0) + 1;
+      if (job.status === "QUEUED") {
+        queuedBySourceType[key] = (queuedBySourceType[key] ?? 0) + 1;
+      }
+      if (job.status === "FAILED") {
+        failedBySourceType[key] = (failedBySourceType[key] ?? 0) + 1;
+      }
+      if (job.lastError) {
+        const message = job.lastError.slice(0, 120);
+        errors[message] = (errors[message] ?? 0) + 1;
+      }
+    }
+
+    const failedSamples = jobRows
+      .filter((job) => job.status === "FAILED" && job.type === "verify")
+      .slice(0, 10)
+      .map((job) => {
+        const payload =
+          job.payload && typeof job.payload === "object"
+            ? (job.payload as Record<string, unknown>)
+            : {};
+        return {
+          sourceKey: job.sourceKey,
+          error: job.lastError,
+          episodeId: payload.episodeId,
+          sourceEpisodeUrl: payload.sourceEpisodeUrl,
+        };
+      });
+
+    return {
+      anime: {
+        total: animeRows.length,
+        publication: countBy(animeRows.map((row) => row.publicationStatus)),
+        blocked: animeRows.filter((row) => row.contentPolicy === "blocked").length,
+        bySourceStatus: countBy(animeRows.map((row) => row.sourceStatus)),
+      },
+      episodes: countBy(episodeRows.map((row) => row.status)),
+      jobs: {
+        total: jobRows.length,
+        status: countBy(jobRows.map((row) => row.status)),
+        bySourceType: jobsBySourceType,
+        queuedBySourceType,
+        failedBySourceType,
+        failedSamples,
+        topErrors: Object.entries(errors)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5),
+      },
+      streams: {
+        total: streamRows.length,
+        stale: streamRows.filter((row) => row.staleAt !== undefined).length,
+        withEmbed: streamRows.filter((row) => Boolean(row.embedUrl)).length,
+      },
+    };
+  },
+});
+
+export const requeueFailedVerifications = mutation({
+  args: {
+    token: v.string(),
+    olderThanMs: v.optional(v.number()),
+    sourceKeys: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const now = Date.now();
+    const cutoff = now - Math.max(args.olderThanMs ?? 0, 0);
+    const allowed = args.sourceKeys
+      ? new Set(args.sourceKeys.map((value) => value.toLowerCase()))
+      : null;
+
+    const failedJobs = await ctx.db
+      .query("jobs")
+      .withIndex("by_status_type_nextRunAt", (q) =>
+        q.eq("status", "FAILED").eq("type", "verify")
+      )
+      .collect();
+
+    let requeued = 0;
+    for (const job of failedJobs) {
+      if (job.updatedAt > cutoff) continue;
+      if (allowed && !allowed.has(job.sourceKey.toLowerCase())) continue;
+      await ctx.db.patch(job._id, {
+        status: "QUEUED",
+        attempts: 0,
+        nextRunAt: now,
+        updatedAt: now,
+      });
+      requeued += 1;
+    }
+
+    return { requeued };
   },
 });
 
