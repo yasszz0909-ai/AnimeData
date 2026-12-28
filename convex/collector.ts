@@ -273,6 +273,39 @@ export const stats = query({
   },
 });
 
+export const recomputePublicationBatch = mutation({
+  args: {
+    token: v.string(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+    const limit = Math.min(Math.max(args.limit ?? 25, 1), 100);
+    const page = await ctx.db
+      .query("anime")
+      .paginate({ numItems: limit, cursor: args.cursor ?? null });
+
+    let playable = 0;
+    let hidden = 0;
+    let comingSoon = 0;
+    for (const anime of page.page) {
+      const status = await recomputePublication(ctx, anime._id);
+      if (status === "PLAYABLE") playable += 1;
+      else if (status === "COMING_SOON") comingSoon += 1;
+      else hidden += 1;
+    }
+    return {
+      processed: page.page.length,
+      playable,
+      hidden,
+      comingSoon,
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
+  },
+});
+
 export const recomputeAllPublications = mutation({
   args: { token: v.string() },
   handler: async (ctx, args) => {
