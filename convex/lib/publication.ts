@@ -5,6 +5,10 @@ function decidePublication(
   anime: Doc<"anime">,
   episodes: Doc<"episodes">[]
 ): "HIDDEN" | "COMING_SOON" | "PLAYABLE" {
+  if (anime.contentPolicy === "blocked") {
+    return "HIDDEN";
+  }
+
   if (!anime.title.trim() || !anime.posterUrl?.trim()) {
     return "HIDDEN";
   }

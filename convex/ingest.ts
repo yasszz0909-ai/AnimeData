@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation } from "./_generated/server";
 import { assertCollectorToken } from "./lib/auth";
+import { classifyContentPolicy } from "./lib/contentPolicy";
 import { ensureJob } from "./lib/jobs";
 import { recomputePublication } from "./lib/publication";
 import { asciiSlug, cleanText } from "./lib/text";
@@ -188,6 +189,29 @@ export const applyAnimeDetail = mutation({
       });
     }
 
+    const genres = Array.from(new Set(args.genres.map(cleanText).filter(Boolean)));
+    const policy = classifyContentPolicy({ title, genres });
+    if (policy.blocked) {
+      await ctx.db.patch(animeId, {
+        publicationStatus: "HIDDEN",
+        contentPolicy: "blocked",
+        contentPolicyReason: policy.reason,
+        contentPolicyAt: now,
+        sourceStatus: args.sourceStatus,
+        updatedAt: now,
+      });
+
+      return {
+        animeId,
+        createdEpisodes: 0,
+        createdEpisodeSources: 0,
+        queuedVerifications: 0,
+        publicationStatus: "HIDDEN",
+        blocked: true,
+        matchedGenre: policy.matchedGenre,
+      };
+    }
+
     await ctx.db.patch(animeId, {
       title,
       titleAlt: args.alternativeTitle?.trim() || undefined,
@@ -196,7 +220,7 @@ export const applyAnimeDetail = mutation({
       type: args.type?.trim() || "",
       year: args.year,
       totalEpisodes: args.totalEpisodes,
-      genres: Array.from(new Set(args.genres.map(cleanText).filter(Boolean))),
+      genres,
       sourceStatus: args.sourceStatus,
       updatedAt: now,
     });
@@ -331,6 +355,11 @@ export const saveStream = mutation({
     const episode = await ctx.db.get(args.episodeId);
     if (!episode || episode.animeId !== args.animeId) {
       throw new Error("Episode tidak cocok dengan anime");
+    }
+
+    const anime = await ctx.db.get(args.animeId);
+    if (!anime || anime.contentPolicy === "blocked") {
+      return { publicationStatus: "HIDDEN", blocked: true };
     }
 
     const now = Date.now();
