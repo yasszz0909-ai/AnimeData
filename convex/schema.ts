@@ -95,6 +95,7 @@ export default defineSchema({
     sourceKey: v.string(),
     quality: v.string(),
     server: v.string(),
+    embedUrl: v.optional(v.string()),
     mediaUrl: v.string(),
     mediaType: v.union(v.literal("mp4"), v.literal("hls")),
     headers: v.record(v.string(), v.string()),

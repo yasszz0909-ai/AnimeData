@@ -225,6 +225,7 @@ async function processVerify(job: ClaimedJob) {
     sourceKey: job.sourceKey,
     quality: resolution.quality,
     server: resolution.server,
+    embedUrl: resolution.embedUrl,
     mediaUrl: resolution.mediaUrl,
     mediaType: resolution.mediaType,
     headers: resolution.headers,

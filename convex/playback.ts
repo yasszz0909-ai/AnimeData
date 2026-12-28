@@ -25,6 +25,7 @@ export const getStream = query({
       episodeId: stream.episodeId,
       animeId: stream.animeId,
       mediaUrl: stream.mediaUrl,
+      embedUrl: stream.embedUrl,
       mediaType: stream.mediaType,
       headers: stream.headers,
       quality: stream.quality,
