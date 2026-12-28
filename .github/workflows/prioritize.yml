@@ -1,0 +1,41 @@
+name: AnimeHub Prioritize First Episodes
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "*/20 * * * *"
+
+concurrency:
+  group: animehub-prioritize
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prioritize:
+    name: Prioritize first episodes
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      CONVEX_URL: https://dusty-cobra-153.convex.cloud
+      COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+      PRIORITY_MAX_RUNTIME_MS: "2700000"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Reorder verification queue
+        run: npx tsx scripts/prioritize-first-episodes.ts
