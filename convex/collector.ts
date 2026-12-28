@@ -77,6 +77,62 @@ export const claimJobs = mutation({
   },
 });
 
+export const deferLaterVerifications = mutation({
+  args: {
+    token: v.string(),
+    until: v.number(),
+    paginationOpts: v.optional(v.any()),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+    const paginationOpts = args.paginationOpts ?? {
+      numItems: 500,
+      cursor: null,
+    };
+    const page = await ctx.db
+      .query("jobs")
+      .withIndex("by_status_type_nextRunAt", (q) =>
+        q.eq("status", "QUEUED").eq("type", "verify")
+      )
+      .order("asc")
+      .paginate(paginationOpts);
+
+    let deferred = 0;
+    for (const job of page.page) {
+      const payload = job.payload as { episodeId?: string } | undefined;
+      const episodeId = payload?.episodeId;
+      if (!episodeId) continue;
+      const episode = await ctx.db.get(episodeId as never);
+      if (!episode) continue;
+      const episodeDoc = episode as {
+        number?: number;
+        animeId?: string;
+      };
+      const anime = episodeDoc.animeId
+        ? await ctx.db.get(episodeDoc.animeId as never)
+        : null;
+      const animeDoc = anime as { publicationStatus?: string } | null;
+      if (
+        (typeof episodeDoc.number === "number" && episodeDoc.number > 1) ||
+        animeDoc?.publicationStatus === "PLAYABLE"
+      ) {
+        await ctx.db.patch(job._id, {
+          nextRunAt: Math.max(job.nextRunAt, args.until),
+          updatedAt: Date.now(),
+        });
+        deferred += 1;
+      }
+    }
+
+    return {
+      scanned: page.page.length,
+      deferred,
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
+  },
+});
+
 export const enqueueJob = mutation({
   args: {
     token: v.string(),

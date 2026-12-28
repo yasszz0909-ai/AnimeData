@@ -1,4 +1,4 @@
-name: AnimeHub Collector Extra 3
+﻿name: AnimeHub Collector Extra 3
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       WORKER_MAX_RUNTIME_MS: "19800000"
       WORKER_LEASE_MS: "900000"
       WORKER_MAX_ATTEMPTS: "8"
-      WORKER_CONCURRENCY: "3"
+      WORKER_CONCURRENCY: "6"
       MAX_DISCOVERY_PAGE: "1000"
       WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
     steps:

@@ -414,7 +414,10 @@ export const applyAnimeDetail = mutation({
             episodeSourceId,
             sourceEpisodeUrl: episode.sourceUrl,
           },
-          nextRunAt: now + (episodeNumber - 1) * 30_000,
+          // Prioritaskan satu judul playable sebelum mengejar episode
+          // lanjutan. Episode berikutnya tetap dijadwalkan, tetapi tidak
+          // memenuhi antrean selama gelombang verifikasi episode pertama.
+          nextRunAt: now + (episodeNumber - 1) * 15 * 60_000,
         });
         if (job.created) queuedVerifications += 1;
       }
