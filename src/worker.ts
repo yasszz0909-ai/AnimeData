@@ -16,6 +16,10 @@ const MAX_DISCOVERY_PAGE = Number(process.env.MAX_DISCOVERY_PAGE ?? 240);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 3));
 const IDLE_WAIT_MS = 30_000;
 const NON_ANIME_TYPE = /\b(live[\s-]?action|tokusatsu|dorama)\b/i;
+// Bump this when old episode identifiers must be re-verified. The prefix
+// creates fresh episodeSources and verification jobs without touching the
+// historical rows, so previously deferred work cannot block completeness.
+const EPISODE_KEY_PREFIX = process.env.EPISODE_KEY_PREFIX?.trim() ?? "";
 const SOURCE_ALLOWLIST = new Set(
   (process.env.WORKER_SOURCE_ALLOWLIST ?? "")
     .split(",")
@@ -205,7 +209,10 @@ async function processDetail(job: ClaimedJob) {
     genres: detail.genres,
     sourceStatus: detail.sourceStatus,
     episodes: detail.episodes.map((episode) => ({
-      sourceEpisodeKey: episode.sourceId,
+      sourceEpisodeKey: `${
+        (job.payload as { episodeKeyPrefix?: string }).episodeKeyPrefix ??
+        EPISODE_KEY_PREFIX
+      }${episode.sourceId}`,
       sourceUrl: episode.sourceUrl,
       title: episode.title,
       number: episode.number,
