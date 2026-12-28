@@ -16,6 +16,18 @@ const MAX_DISCOVERY_PAGE = Number(process.env.MAX_DISCOVERY_PAGE ?? 240);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 3));
 const IDLE_WAIT_MS = 30_000;
 const NON_ANIME_TYPE = /\b(live[\s-]?action|tokusatsu|dorama)\b/i;
+const SOURCE_ALLOWLIST = new Set(
+  (process.env.WORKER_SOURCE_ALLOWLIST ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function isSourceAllowed(sourceKey: string) {
+  return (
+    SOURCE_ALLOWLIST.size === 0 || SOURCE_ALLOWLIST.has(sourceKey.toLowerCase())
+  );
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -62,6 +74,7 @@ function errorMessage(error: unknown): string {
 
 async function seedInitialJobs() {
   for (const sourceKey of SUPPORTED_SOURCE_KEYS) {
+    if (!isSourceAllowed(sourceKey)) continue;
     for (const section of ["ongoing", "completed"] as SourceSection[]) {
       await client.mutation(api.collector.enqueueJob, {
         token: collectorToken,
@@ -287,6 +300,25 @@ async function main() {
       console.log(
         `Job ${job.id} slot=${slot} type=${job.type} source=${job.sourceKey} attempts=${job.attempts}`
       );
+
+      // When access to some sources is blocked from the runner, their backlog
+      // can keep every worker busy while accessible sources never get a turn.
+      // Let an allowlist drain those jobs quickly (without network work) so
+      // Samehadaku/Oploverz can keep publishing. Data and titles stay in the
+      // database; a later all-source run can queue verification again.
+      if (!isSourceAllowed(job.sourceKey)) {
+        const message = `Sumber ${job.sourceKey} dinonaktifkan sementara`;
+        console.log(`Lewati ${job.id}: ${message}`);
+        try {
+          await completeJob(job, "FAILED", message);
+        } catch (completeError) {
+          console.error(
+            `Gagal melewati job ${job.id}: ${errorMessage(completeError)}`
+          );
+        }
+        lastActivityAt = Date.now();
+        continue;
+      }
 
       // Legacy verification jobs from older collector runs can keep a title
       // stuck for hours because every retry re-downloads a dead embed page.
