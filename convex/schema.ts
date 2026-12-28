@@ -130,6 +130,17 @@ export default defineSchema({
     .index("by_status_type_nextRunAt", ["status", "type", "nextRunAt"])
     .index("by_status_leaseUntil", ["status", "leaseUntil"])
     .index("by_sourceKey_status", ["sourceKey", "status"])
+    .index("by_source_status_type_nextRunAt", [
+      "sourceKey",
+      "status",
+      "type",
+      "nextRunAt",
+    ])
+    .index("by_source_status_leaseUntil", [
+      "sourceKey",
+      "status",
+      "leaseUntil",
+    ])
     .index("by_dedupeKey", ["dedupeKey"]),
 
   runs: defineTable({

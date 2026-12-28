@@ -112,10 +112,14 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
     if (!title) throw new SourceRequestError("Judul anime Samehadaku tidak ditemukan", sourceUrl);
 
     const episodeByNumber = new Map<number, SourceEpisodeListItem>();
-    const episodeRegexes = [
-      new RegExp(`^${escapeRegex(slug)}-episode-(\\d+)(?:/)?$`, "i"),
-      new RegExp(`^${escapeRegex(slug)}-(\\d+)(?:/)?$`, "i"),
-    ];
+    // Samehadaku renders both the new numeric layout (slug-12/) and the older
+    // WordPress layout (slug-episode-12-subtitle-indonesia/). Matching only
+    // the old short form made the adapter ignore every real link and invent
+    // numeric URLs that return 404.
+    const episodeRegex = new RegExp(
+      `^${escapeRegex(slug)}(?:-episode)?-(\\d+)(?:-subtitle-indonesia)?/?$`,
+      "i"
+    );
     $("a[href]").each((_, element) => {
       const link = $(element).attr("href");
       if (!link) return;
@@ -125,7 +129,7 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
       } catch {
         return;
       }
-      const match = path.match(episodeRegexes[0]) ?? path.match(episodeRegexes[1]);
+      const match = path.match(episodeRegex);
       if (!match) return;
       const number = Number(match[1]);
       if (!Number.isInteger(number) || number < 1 || episodeByNumber.has(number)) return;
@@ -147,12 +151,14 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
       labelValue($, "Episodes") || labelValue($, "Total Episode")
     );
     const useEpisodeWord = Array.from(episodeByNumber.values()).some((episode) =>
-      /-episode-\d+\/?$/i.test(episode.sourceId)
+      /-episode-\d+(?:-subtitle-indonesia)?\/?$/i.test(episode.sourceId)
     );
     if (totalEpisodes) {
       for (let number = 1; number <= Math.min(totalEpisodes, 2000); number += 1) {
         if (episodeByNumber.has(number)) continue;
-        const path = useEpisodeWord ? `${slug}-episode-${number}/` : `${slug}-${number}/`;
+        const path = useEpisodeWord
+          ? `${slug}-episode-${number}-subtitle-indonesia/`
+          : `${slug}-${number}/`;
         const title = `Episode ${number}`;
         episodeByNumber.set(number, {
           sourceId: path,

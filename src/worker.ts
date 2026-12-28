@@ -324,6 +324,7 @@ async function main() {
         workerId: slotWorkerId,
         limit: 1,
         leaseMs: LEASE_MS,
+        sourceKeys: SOURCE_ALLOWLIST.size ? [...SOURCE_ALLOWLIST] : undefined,
       })) as ClaimedJob[];
 
       if (jobs.length === 0) {

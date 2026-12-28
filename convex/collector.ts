@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+import type { Doc } from "./_generated/dataModel";
 import { query } from "./_generated/server";
 import { mutation } from "./_generated/server";
 import { assertCollectorToken } from "./lib/auth";
@@ -14,6 +15,10 @@ export const claimJobs = mutation({
     workerId: v.string(),
     limit: v.optional(v.number()),
     leaseMs: v.optional(v.number()),
+    // A worker that only supports some sources must not lease the rest. The
+    // old behavior claimed globally and then dropped unsupported jobs, which
+    // starved the source-specific queue without making progress.
+    sourceKeys: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     assertCollectorToken(args.token);
@@ -24,14 +29,36 @@ export const claimJobs = mutation({
       Math.max(args.leaseMs ?? DEFAULT_LEASE_MS, 30_000),
       30 * 60 * 1000
     );
+    const sourceKeys = args.sourceKeys
+      ?.map((sourceKey) => sourceKey.trim())
+      .filter(Boolean);
 
-    const expired = await ctx.db
-      .query("jobs")
-      .withIndex("by_status_leaseUntil", (q) =>
-        q.eq("status", "RUNNING").lte("leaseUntil", now)
-      )
-      .order("asc")
-      .take(limit);
+    const expired: Doc<"jobs">[] = [];
+    if (sourceKeys?.length) {
+      for (const sourceKey of sourceKeys) {
+        const rows = await ctx.db
+          .query("jobs")
+          .withIndex("by_source_status_leaseUntil", (q) =>
+            q
+              .eq("sourceKey", sourceKey)
+              .eq("status", "RUNNING")
+              .lte("leaseUntil", now)
+          )
+          .order("asc")
+          .take(limit - expired.length);
+        expired.push(...rows);
+        if (expired.length >= limit) break;
+      }
+    } else {
+      const rows = await ctx.db
+        .query("jobs")
+        .withIndex("by_status_leaseUntil", (q) =>
+          q.eq("status", "RUNNING").lte("leaseUntil", now)
+        )
+        .order("asc")
+        .take(limit);
+      expired.push(...rows);
+    }
 
     const selected = [...expired];
 
@@ -40,17 +67,35 @@ export const claimJobs = mutation({
     for (const type of ["verify", "detail", "discover"] as const) {
       if (selected.length >= limit) break;
 
-      const due = await ctx.db
-        .query("jobs")
-        .withIndex("by_status_type_nextRunAt", (q) =>
-          q
-            .eq("status", "QUEUED")
-            .eq("type", type)
-            .lte("nextRunAt", now)
-        )
-        .order("asc")
-        .take(limit - selected.length);
-      selected.push(...due);
+      if (sourceKeys?.length) {
+        for (const sourceKey of sourceKeys) {
+          if (selected.length >= limit) break;
+          const due = await ctx.db
+            .query("jobs")
+            .withIndex("by_source_status_type_nextRunAt", (q) =>
+              q
+                .eq("sourceKey", sourceKey)
+                .eq("status", "QUEUED")
+                .eq("type", type)
+                .lte("nextRunAt", now)
+            )
+            .order("asc")
+            .take(limit - selected.length);
+          selected.push(...due);
+        }
+      } else {
+        const due = await ctx.db
+          .query("jobs")
+          .withIndex("by_status_type_nextRunAt", (q) =>
+            q
+              .eq("status", "QUEUED")
+              .eq("type", type)
+              .lte("nextRunAt", now)
+          )
+          .order("asc")
+          .take(limit - selected.length);
+        selected.push(...due);
+      }
     }
 
     const claimed = [] as Array<Record<string, unknown>>;
