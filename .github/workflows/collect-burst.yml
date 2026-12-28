@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: animehub-collector-burst
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read
