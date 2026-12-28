@@ -1,8 +1,16 @@
 import type { AnimeSourceAdapter } from "../lib/animehub/adapter";
+import { createKuramanimeAdapter } from "../lib/animehub/sources/kuramanime";
+import { createKuronimeAdapter } from "../lib/animehub/sources/kuronime";
+import { createOploverzAdapter } from "../lib/animehub/sources/oploverz";
 import { createOtakudesuAdapter } from "../lib/animehub/sources/otakudesu";
+import { createSamehadakuAdapter } from "../lib/animehub/sources/samehadaku";
 
 const adapterFactories = {
   otakudesu: createOtakudesuAdapter,
+  oploverz: createOploverzAdapter,
+  samehadaku: createSamehadakuAdapter,
+  kuronime: createKuronimeAdapter,
+  kuramanime: createKuramanimeAdapter,
 } satisfies Record<string, () => AnimeSourceAdapter>;
 
 export type SupportedSourceKey = keyof typeof adapterFactories;

@@ -18,12 +18,14 @@ if (!first) {
   throw new Error("Belum ada anime PLAYABLE di katalog");
 }
 
-const details = await client.query(anyApi.catalog.get, {
+const details = (await client.query(anyApi.catalog.get, {
   slug: first.slug,
-});
+})) as {
+  episodes: Array<{ number: number; streams?: Array<{ id: string }> }>;
+};
 
-let firstPlayableEpisode = null;
-let firstStream = null;
+let firstPlayableEpisode: { number: number } | null = null;
+let firstStream: { id: string } | null = null;
 for (const episode of details.episodes) {
   const stream = episode.streams?.[0];
   if (stream) {

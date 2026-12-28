@@ -1,0 +1,252 @@
+import * as cheerio from "cheerio";
+
+import { SAMEHADAKU_BASE_URL, STREAM_URL_TTL_MS } from "../config";
+import type {
+  AnimeSourceAdapter,
+  SourceAnimeDetail,
+  SourceAnimeListItem,
+  SourceDiscoveryPage,
+  SourceEpisodeListItem,
+  SourceEpisodeResolution,
+  SourceSection,
+} from "../adapter";
+import { resolveEmbedMedia } from "../embeds";
+import {
+  NoPlayableStreamError,
+  SourceHttpClient,
+  SourceRequestError,
+  probeMediaStream,
+} from "../source-http";
+import {
+  cleanText,
+  decodeBase64,
+  normalizeSourceStatus,
+  parseEpisodeKind,
+  parseTotalEpisodes,
+  parseYear,
+  slugFromUrl,
+} from "../text";
+import type { SourceStatus } from "../types";
+
+function absoluteUrl(value: string | null | undefined, base: string): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value, base).toString();
+  } catch {
+    return null;
+  }
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function labelValue($: cheerio.CheerioAPI, label: string): string {
+  const lower = label.toLowerCase();
+  const spans = $(".single-info .infox .spe span, .info-content .spe span");
+  for (let index = 0; index < spans.length; index += 1) {
+    const span = spans.eq(index);
+    const text = cleanText(span.text());
+    if (!text.toLowerCase().startsWith(lower)) continue;
+    return cleanText(text.slice(label.length).replace(/^:\s*/, ""));
+  }
+  return "";
+}
+
+export class SamehadakuAdapter implements AnimeSourceAdapter {
+  source = "samehadaku";
+  private readonly client = new SourceHttpClient();
+
+  async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
+    const url =
+      page <= 1
+        ? `${SAMEHADAKU_BASE_URL}/anime/?status=${section}&type=&order=update`
+        : `${SAMEHADAKU_BASE_URL}/anime/page/${page}/?status=${section}&type=&order=update`;
+    const html = await this.client.requestText(url);
+    const $ = cheerio.load(html);
+    const items: SourceAnimeListItem[] = [];
+
+    $("article.bs").each((_, element) => {
+      const card = $(element);
+      const link = card.find("a").first().attr("href");
+      if (!link) return;
+      const title =
+        cleanText(card.find(".tt h2").first().text()) ||
+        cleanText(card.find("h2").first().text()) ||
+        cleanText(card.find("a").first().attr("title") ?? "");
+      if (!title) return;
+
+      items.push({
+        source: this.source,
+        sourceId: slugFromUrl(link),
+        sourceUrl: absoluteUrl(link, SAMEHADAKU_BASE_URL) ?? link,
+        title,
+        posterUrl: absoluteUrl(card.find("img").first().attr("src"), SAMEHADAKU_BASE_URL),
+        sourceStatus: normalizeSourceStatus(
+          card.find(".epx").first().text(),
+          section === "completed" ? "COMPLETED" : "ONGOING"
+        ),
+        latestEpisodeLabel: null,
+      });
+    });
+
+    const nextHref = $(".pagination a.next, .pagination .next a, .hpage a.r").first().attr("href");
+    const hasNextPage =
+      Boolean(nextHref) ||
+      $(`.pagination a[href*="/page/${page + 1}"], .hpage a[href*="/page/${page + 1}"]`).length > 0;
+
+    return {
+      items: items.filter((item, index, all) => all.findIndex((candidate) => candidate.sourceId === item.sourceId) === index),
+      hasNextPage,
+      page,
+    };
+  }
+
+  async fetchAnimeDetail(slug: string, fallbackStatus: SourceStatus): Promise<SourceAnimeDetail> {
+    const sourceUrl = `${SAMEHADAKU_BASE_URL}/anime/${encodeURIComponent(slug)}/`;
+    const html = await this.client.requestText(sourceUrl);
+    const $ = cheerio.load(html);
+    const title =
+      cleanText($(".single-info .infox .infolimit h2").first().text()) ||
+      cleanText($("h1.entry-title, h1").first().text());
+    if (!title) throw new SourceRequestError("Judul anime Samehadaku tidak ditemukan", sourceUrl);
+
+    const episodeByNumber = new Map<number, SourceEpisodeListItem>();
+    const episodeRegex = new RegExp(`^${escapeRegex(slug)}-episode-(\\d+)`, "i");
+    $("a[href]").each((_, element) => {
+      const link = $(element).attr("href");
+      if (!link) return;
+      let path = "";
+      try {
+        path = new URL(link, SAMEHADAKU_BASE_URL).pathname.replace(/^\/+/, "");
+      } catch {
+        return;
+      }
+      const match = path.match(episodeRegex);
+      if (!match) return;
+      const number = Number(match[1]);
+      if (!Number.isInteger(number) || number < 1 || episodeByNumber.has(number)) return;
+      const episodeTitle = cleanText($(element).text()) || `Episode ${number}`;
+      episodeByNumber.set(number, {
+        sourceId: String(number),
+        sourceUrl: absoluteUrl(link, SAMEHADAKU_BASE_URL) ?? link,
+        title: episodeTitle,
+        number,
+        kind: parseEpisodeKind(episodeTitle),
+        airedAt: null,
+      });
+    });
+
+    const episodes = Array.from(episodeByNumber.values()).sort((a, b) => a.number - b.number);
+    const latest = episodes[episodes.length - 1]?.number ?? null;
+    const statusText = labelValue($, "Status");
+    const releasedText = labelValue($, "Released");
+    const type = labelValue($, "Type") || labelValue($, "Tipe");
+
+    return {
+      source: this.source,
+      sourceId: slug,
+      sourceUrl,
+      title,
+      posterUrl:
+        absoluteUrl($(".single-info .thumb img").first().attr("src"), SAMEHADAKU_BASE_URL) ??
+        absoluteUrl($("meta[property='og:image']").attr("content"), SAMEHADAKU_BASE_URL),
+      sourceStatus: normalizeSourceStatus(statusText, fallbackStatus),
+      latestEpisodeLabel: latest ? `Episode ${latest}` : null,
+      alternativeTitle: cleanText($(".alter").first().text()) || null,
+      synopsis: cleanText(
+        $(".entry-content[itemprop='description'], .info-content .desc, .desc.mindes").first().text()
+      ),
+      type: type || null,
+      year: parseYear(releasedText),
+      totalEpisodes: parseTotalEpisodes(labelValue($, "Total Episode")),
+      genres: Array.from(
+        new Set($(".genxed a, .genres a").map((_, element) => cleanText($(element).text())).get().filter(Boolean))
+      ),
+      episodes,
+    };
+  }
+
+  async resolveEpisodeStream(
+    episodeUrl: string,
+    onProgress?: (stage: string) => void
+  ): Promise<SourceEpisodeResolution> {
+    onProgress?.("membaca halaman episode Samehadaku");
+    const html = await this.client.requestText(episodeUrl);
+    const $ = cheerio.load(html);
+    const embeds: Array<{ embedUrl: string; server: string }> = [];
+    const seen = new Set<string>();
+
+    const pushEmbed = (embedUrl: string | undefined, server = "samehadaku"): void => {
+      const absolute = absoluteUrl(embedUrl, SAMEHADAKU_BASE_URL);
+      if (!absolute || seen.has(absolute)) return;
+      seen.add(absolute);
+      embeds.push({ embedUrl: absolute, server });
+    };
+
+    $("select.mirror option, select[name='server'] option, select#mirror option").each((_, element) => {
+      const value = $(element).attr("value") ?? "";
+      if (!value) return;
+      const server = cleanText($(element).text()) || "samehadaku";
+      if (/^https?:\/\//i.test(value)) {
+        pushEmbed(value, server);
+        return;
+      }
+      const decoded = decodeBase64(value);
+      if (!decoded) return;
+      const $decoded = cheerio.load(decoded);
+      pushEmbed($decoded("iframe").first().attr("src"), server);
+    });
+
+    $("iframe").each((_, element) => {
+      pushEmbed($(element).attr("src"), "samehadaku");
+    });
+
+    if (embeds.length === 0) {
+      throw new NoPlayableStreamError("Server player Samehadaku tidak ditemukan", episodeUrl);
+    }
+
+    let lastError: unknown;
+    for (const embed of embeds) {
+      try {
+        onProgress?.(`menyelesaikan embed ${embed.server}`);
+        const media = await resolveEmbedMedia(this.client, embed.embedUrl, episodeUrl);
+        const probe = await probeMediaStream(media.mediaUrl, media.headers);
+        onProgress?.(`stream terverifikasi (${probe.bytesVerified} byte)`);
+        return {
+          embedUrl: embed.embedUrl,
+          mediaUrl: media.mediaUrl,
+          mediaType: media.mediaType,
+          quality: "default",
+          server: media.server,
+          headers: media.headers,
+          expiresAt: new Date(Date.now() + STREAM_URL_TTL_MS).toISOString(),
+          bytesVerified: probe.bytesVerified,
+        };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new NoPlayableStreamError("Tidak ada stream Samehadaku yang bisa diverifikasi", episodeUrl);
+  }
+
+  async resolveStoredEmbed(embedUrl: string): Promise<{
+    mediaUrl: string;
+    mediaType: "mp4" | "hls";
+    headers: Record<string, string>;
+  }> {
+    const media = await resolveEmbedMedia(this.client, embedUrl, `${SAMEHADAKU_BASE_URL}/`);
+    return {
+      mediaUrl: media.mediaUrl,
+      mediaType: media.mediaType,
+      headers: media.headers,
+    };
+  }
+}
+
+export function createSamehadakuAdapter(): SamehadakuAdapter {
+  return new SamehadakuAdapter();
+}
