@@ -128,7 +128,10 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
       if (!Number.isInteger(number) || number < 1 || episodeByNumber.has(number)) return;
       const episodeTitle = cleanText($(element).text()) || `Episode ${number}`;
       episodeByNumber.set(number, {
-        sourceId: String(number),
+        // Never use the bare episode number as the global source key: every
+        // anime would share "1", "2", ... and later titles would overwrite the
+        // episode sources of earlier titles. The path is unique per anime.
+        sourceId: path,
         sourceUrl: absoluteUrl(link, SAMEHADAKU_BASE_URL) ?? link,
         title: episodeTitle,
         number,

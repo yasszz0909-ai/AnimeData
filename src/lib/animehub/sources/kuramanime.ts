@@ -144,7 +144,9 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
       if (episodes.some((episode) => episode.number === number)) return;
       const titleText = cleanText(anchor.text()) || `Episode ${number}`;
       episodes.push({
-        sourceId: match[1],
+        // Episode numbers are local to an anime. Include the anime slug so
+        // "1", "2", ... cannot overwrite another title's episode sources.
+        sourceId: `${slug}::${match[1]}`,
         sourceUrl: absoluteUrl(link, KURAMANIME_BASE_URL) ?? link,
         title: titleText,
         number,
