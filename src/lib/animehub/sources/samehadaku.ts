@@ -112,7 +112,10 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
     if (!title) throw new SourceRequestError("Judul anime Samehadaku tidak ditemukan", sourceUrl);
 
     const episodeByNumber = new Map<number, SourceEpisodeListItem>();
-    const episodeRegex = new RegExp(`^${escapeRegex(slug)}-episode-(\\d+)`, "i");
+    const episodeRegexes = [
+      new RegExp(`^${escapeRegex(slug)}-episode-(\\d+)(?:/)?$`, "i"),
+      new RegExp(`^${escapeRegex(slug)}-(\\d+)(?:/)?$`, "i"),
+    ];
     $("a[href]").each((_, element) => {
       const link = $(element).attr("href");
       if (!link) return;
@@ -122,7 +125,7 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
       } catch {
         return;
       }
-      const match = path.match(episodeRegex);
+      const match = path.match(episodeRegexes[0]) ?? path.match(episodeRegexes[1]);
       if (!match) return;
       const number = Number(match[1]);
       if (!Number.isInteger(number) || number < 1 || episodeByNumber.has(number)) return;
@@ -140,6 +143,27 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
       });
     });
 
+    const totalEpisodes = parseTotalEpisodes(
+      labelValue($, "Episodes") || labelValue($, "Total Episode")
+    );
+    const useEpisodeWord = Array.from(episodeByNumber.values()).some((episode) =>
+      /-episode-\d+\/?$/i.test(episode.sourceId)
+    );
+    if (totalEpisodes) {
+      for (let number = 1; number <= Math.min(totalEpisodes, 2000); number += 1) {
+        if (episodeByNumber.has(number)) continue;
+        const path = useEpisodeWord ? `${slug}-episode-${number}/` : `${slug}-${number}/`;
+        const title = `Episode ${number}`;
+        episodeByNumber.set(number, {
+          sourceId: path,
+          sourceUrl: absoluteUrl(path, SAMEHADAKU_BASE_URL) ?? SAMEHADAKU_BASE_URL,
+          title,
+          number,
+          kind: parseEpisodeKind(title),
+          airedAt: null,
+        });
+      }
+    }
     const episodes = Array.from(episodeByNumber.values()).sort((a, b) => a.number - b.number);
     const latest = episodes[episodes.length - 1]?.number ?? null;
     const statusText = labelValue($, "Status");
@@ -162,7 +186,7 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
       ),
       type: type || null,
       year: parseYear(releasedText),
-      totalEpisodes: parseTotalEpisodes(labelValue($, "Total Episode")),
+      totalEpisodes,
       genres: Array.from(
         new Set($(".genxed a, .genres a").map((_, element) => cleanText($(element).text())).get().filter(Boolean))
       ),

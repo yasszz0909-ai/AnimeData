@@ -143,9 +143,20 @@ export class OploverzAdapter implements AnimeSourceAdapter {
     const series = detail.data;
     if (!series) throw new SourceRequestError("Detail anime Oploverz tidak ditemukan", detailUrl);
 
-    const episodesUrl = `${OPLOVERZ_API_URL}/api/series/${encodeURIComponent(slug)}/episodes?pageSize=2000`;
-    const episodeResponse = await this.getJson<{ data?: OploverzEpisode[] }>(episodesUrl);
-    const episodes = (episodeResponse.data ?? [])
+    const episodesUrl = `${OPLOVERZ_API_URL}/api/series/${encodeURIComponent(slug)}/episodes?pageSize=50`;
+    const firstEpisodeResponse = await this.getJson<{
+      data?: OploverzEpisode[];
+      meta?: { lastPage?: number };
+    }>(episodesUrl);
+    const rawEpisodes = [...(firstEpisodeResponse.data ?? [])];
+    const lastEpisodePage = Math.min(Number(firstEpisodeResponse.meta?.lastPage ?? 1), 50);
+    for (let page = 2; page <= lastEpisodePage; page += 1) {
+      const episodeResponse = await this.getJson<{ data?: OploverzEpisode[] }>(
+        `${episodesUrl}&page=${page}`
+      );
+      rawEpisodes.push(...(episodeResponse.data ?? []));
+    }
+    const episodes = rawEpisodes
       .map((episode) => mapEpisode(series, episode))
       .sort((a, b) => a.number - b.number);
     const base = this.toListItem(series, "ongoing");
