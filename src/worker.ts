@@ -13,6 +13,9 @@ const MAX_JOBS = Number(process.env.WORKER_MAX_JOBS ?? 400);
 const MAX_RUNTIME_MS = Number(process.env.WORKER_MAX_RUNTIME_MS ?? 5.5 * 60 * 60 * 1000);
 const LEASE_MS = Number(process.env.WORKER_LEASE_MS ?? 15 * 60 * 1000);
 const MAX_DISCOVERY_PAGE = Number(process.env.MAX_DISCOVERY_PAGE ?? 240);
+const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 3));
+const IDLE_WAIT_MS = 30_000;
+const NON_ANIME_TYPE = /\b(live[\s-]?action|tokusatsu|dorama)\b/i;
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -147,6 +150,14 @@ async function processDetail(job: ClaimedJob) {
     fallbackStatus
   );
 
+  if (detail.type && NON_ANIME_TYPE.test(detail.type)) {
+    return {
+      title: detail.title,
+      skipped: "non-anime",
+      type: detail.type,
+    };
+  }
+
   const result = await client.mutation(api.ingest.applyAnimeDetail, {
     token: collectorToken,
     sourceKey: job.sourceKey,
@@ -241,65 +252,75 @@ async function processJob(job: ClaimedJob) {
 }
 
 async function main() {
-  console.log(`Worker ${workerId} mulai`);
+  console.log(`Worker ${workerId} mulai concurrency=${CONCURRENCY}`);
   let processed = 0;
   let failed = 0;
-  let idle = false;
+  let lastActivityAt = Date.now();
 
   // Starting the workflow is enough to begin the crawl. Dedupe keys make this
   // safe even when the workflow is triggered repeatedly.
   await seedInitialJobs();
 
-  while (
-    processed < MAX_JOBS &&
-    !idle &&
-    Date.now() - startedAt < MAX_RUNTIME_MS
-  ) {
-    const jobs = (await client.mutation(api.collector.claimJobs, {
-      token: collectorToken,
-      workerId,
-      limit: 1,
-      leaseMs: LEASE_MS,
-    })) as ClaimedJob[];
+  const runSlot = async (slot: number) => {
+    const slotWorkerId = `${workerId}-${slot}`;
+    while (
+      processed + failed < MAX_JOBS &&
+      Date.now() - startedAt < MAX_RUNTIME_MS
+    ) {
+      const jobs = (await client.mutation(api.collector.claimJobs, {
+        token: collectorToken,
+        workerId: slotWorkerId,
+        limit: 1,
+        leaseMs: LEASE_MS,
+      })) as ClaimedJob[];
 
-    if (jobs.length === 0) {
-      idle = true;
-      break;
-    }
+      if (jobs.length === 0) {
+        if (Date.now() - lastActivityAt > IDLE_WAIT_MS) break;
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        continue;
+      }
 
-    const job = jobs[0];
-    if (!job) continue;
+      const job = jobs[0];
+      if (!job) continue;
+      lastActivityAt = Date.now();
 
-    console.log(
-      `Job ${job.id} type=${job.type} source=${job.sourceKey} attempts=${job.attempts}`
-    );
-
-    try {
-      const result = await processJob(job);
-      await completeJob(job, "DONE");
-      processed += 1;
-      console.log(`Selesai: ${JSON.stringify(result)}`);
-    } catch (error) {
-      failed += 1;
-      const message = errorMessage(error);
-      console.error(`Gagal ${job.id}: ${message}`);
+      console.log(
+        `Job ${job.id} slot=${slot} type=${job.type} source=${job.sourceKey} attempts=${job.attempts}`
+      );
 
       try {
-        if (job.type === "verify") {
-          await markVerificationFailure(job, message);
+        const result = await processJob(job);
+        await completeJob(job, "DONE");
+        processed += 1;
+        console.log(`Selesai: ${JSON.stringify(result)}`);
+      } catch (error) {
+        failed += 1;
+        const message = errorMessage(error);
+        console.error(`Gagal ${job.id}: ${message}`);
+
+        try {
+          if (job.type === "verify") {
+            await markVerificationFailure(job, message);
+          }
+          if (job.attempts >= MAX_ATTEMPTS) {
+            await completeJob(job, "FAILED", message);
+          } else {
+            await completeJob(job, "QUEUED", message);
+          }
+        } catch (completeError) {
+          console.error(
+            `Gagal memperbarui job ${job.id}: ${errorMessage(completeError)}`
+          );
         }
-        if (job.attempts >= MAX_ATTEMPTS) {
-          await completeJob(job, "FAILED", message);
-        } else {
-          await completeJob(job, "QUEUED", message);
-        }
-      } catch (completeError) {
-        console.error(
-          `Gagal memperbarui job ${job.id}: ${errorMessage(completeError)}`
-        );
       }
+
+      lastActivityAt = Date.now();
     }
-  }
+  };
+
+  await Promise.all(
+    Array.from({ length: CONCURRENCY }, (_, slot) => runSlot(slot))
+  );
 
   console.log(
     JSON.stringify({
@@ -307,7 +328,7 @@ async function main() {
       processed,
       failed,
       elapsedMs: Date.now() - startedAt,
-      idle,
+      idle: processed + failed === 0,
     })
   );
 }

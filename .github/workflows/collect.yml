@@ -28,6 +28,7 @@ jobs:
       WORKER_MAX_RUNTIME_MS: "19800000"
       WORKER_LEASE_MS: "900000"
       WORKER_MAX_ATTEMPTS: "8"
+      WORKER_CONCURRENCY: "3"
       MAX_DISCOVERY_PAGE: "240"
     steps:
       - name: Checkout
