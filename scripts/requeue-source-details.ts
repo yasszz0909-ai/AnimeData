@@ -71,6 +71,37 @@ async function kuramanime(): Promise<Item[]> {
   return [...items.values()];
 }
 
+async function oploverz(): Promise<Item[]> {
+  const base = process.env.OPLOVERZ_API_URL ?? "https://backapi.oploverz.ac";
+  const pageSize = 100;
+  const items = new Map<string, Item>();
+  let page = 1;
+  let lastPage = 1;
+  do {
+    const response = await fetch(`${base}/api/series?page=${page}&pageSize=${pageSize}`, {
+      headers: { "user-agent": userAgent, accept: "application/json" },
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}: Oploverz API page ${page}`);
+    const payload = (await response.json()) as {
+      data?: Array<{ slug?: string; title?: string }>;
+      meta?: { lastPage?: number };
+    };
+    for (const series of payload.data ?? []) {
+      if (!series.slug) continue;
+      items.set(series.slug, {
+        sourceAnimeKey: series.slug,
+        sourceUrl: `https://oploverz.xin/series/${series.slug}`,
+        title: series.title ?? series.slug,
+      });
+    }
+    lastPage = Math.min(Number(payload.meta?.lastPage ?? page), 500);
+    console.log(`Oploverz page ${page}/${lastPage}: ${items.size} titles`);
+    page += 1;
+  } while (page <= lastPage);
+  return [...items.values()];
+}
+
 async function samehadaku(): Promise<Item[]> {
   const xml = await fetchText("https://samehadaku.li/anime-sitemap.xml");
   const items = new Map<string, Item>();
@@ -116,6 +147,9 @@ for (const sourceKey of requested) {
     await enqueue(sourceKey, items);
   } else if (sourceKey === "samehadaku") {
     const items = await samehadaku();
+    await enqueue(sourceKey, items);
+  } else if (sourceKey === "oploverz") {
+    const items = await oploverz();
     await enqueue(sourceKey, items);
   } else {
     throw new Error(`Sumber reparse tidak didukung: ${sourceKey}`);
