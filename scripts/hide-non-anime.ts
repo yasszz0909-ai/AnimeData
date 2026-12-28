@@ -23,7 +23,12 @@ for (const status of statuses) {
     })) as { page: any[]; isDone: boolean; continueCursor: string };
 
     for (const anime of result.page) {
-      if (!NON_ANIME_TITLE.test(anime.title)) continue;
+      if (
+        !NON_ANIME_TITLE.test(anime.title) &&
+        !(anime.genres ?? []).some((genre: string) => NON_ANIME_TITLE.test(genre))
+      ) {
+        continue;
+      }
 
       // The current Convex deployment has no dedicated delete/hide mutation.
       // Re-applying the title with an empty type makes the existing publication

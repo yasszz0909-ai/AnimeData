@@ -165,7 +165,8 @@ async function processDetail(job: ClaimedJob) {
 
   if (
     (detail.type && NON_ANIME_TYPE.test(detail.type)) ||
-    NON_ANIME_TYPE.test(detail.title)
+    NON_ANIME_TYPE.test(detail.title) ||
+    detail.genres.some((genre) => NON_ANIME_TYPE.test(genre))
   ) {
     return {
       title: detail.title,
