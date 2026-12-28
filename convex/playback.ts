@@ -18,7 +18,9 @@ export const getStream = query({
 
     const stream = await ctx.db.get(args.streamId);
     if (!stream || stream.staleAt !== undefined) return null;
-    if (stream.expiresAt <= Date.now()) return null;
+    // Streams with a player embed can be re-resolved by YasHub at playback
+    // time, so only the ephemeral direct URLs need to obey expiresAt.
+    if (!stream.embedUrl && stream.expiresAt <= Date.now()) return null;
 
     return {
       streamId: stream._id,
