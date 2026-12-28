@@ -3,7 +3,7 @@ import { anyApi } from "convex/server";
 
 const NON_ANIME_TITLE = /\b(live[\s-]?action|tokusatsu|dorama)\b/i;
 
-const url = process.env.CONVEX_URL ?? "https://expert-aardvark-101.convex.cloud";
+const url = process.env.CONVEX_URL ?? "https://dusty-cobra-153.convex.cloud";
 const token = process.env.COLLECTOR_TOKEN?.trim();
 if (!token) {
   throw new Error("COLLECTOR_TOKEN belum diset");

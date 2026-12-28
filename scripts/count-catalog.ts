@@ -1,7 +1,7 @@
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
 
-const url = process.env.CONVEX_URL ?? "https://expert-aardvark-101.convex.cloud";
+const url = process.env.CONVEX_URL ?? "https://dusty-cobra-153.convex.cloud";
 const statuses = (process.argv.slice(2) as Array<"PLAYABLE" | "COMING_SOON">).length
   ? (process.argv.slice(2) as Array<"PLAYABLE" | "COMING_SOON">)
   : (["PLAYABLE", "COMING_SOON"] as const);
