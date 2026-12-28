@@ -1,4 +1,4 @@
-﻿name: AnimeHub Collector Extra 2
+name: AnimeHub Collector Extra 2
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: animehub-collector-extra-2
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read

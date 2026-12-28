@@ -8,6 +8,10 @@ on:
   schedule:
     - cron: "3,18,33,48 * * * *"
 
+concurrency:
+  group: animehub-collector-burst
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
