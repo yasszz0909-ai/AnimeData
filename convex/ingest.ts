@@ -312,6 +312,11 @@ export const applyAnimeDetail = mutation({
       totalEpisodes: args.totalEpisodes,
       genres,
       sourceStatus: args.sourceStatus,
+      // A title that is definitively safe should recover if an earlier,
+      // overly broad policy version hid it (for example "Adult Cast").
+      contentPolicy: undefined,
+      contentPolicyReason: undefined,
+      contentPolicyAt: undefined,
       updatedAt: now,
     });
 
