@@ -163,7 +163,10 @@ async function processDetail(job: ClaimedJob) {
     fallbackStatus
   );
 
-  if (detail.type && NON_ANIME_TYPE.test(detail.type)) {
+  if (
+    (detail.type && NON_ANIME_TYPE.test(detail.type)) ||
+    NON_ANIME_TYPE.test(detail.title)
+  ) {
     return {
       title: detail.title,
       skipped: "non-anime",
