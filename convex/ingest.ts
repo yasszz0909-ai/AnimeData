@@ -406,9 +406,6 @@ export const applyAnimeDetail = mutation({
         // Give every title a fair start: verify episode 1 for all titles
         // before the queue moves on to later episodes. Without this, a single
         // long series can consume the worker pool while new titles stay hidden.
-        const episodeNumber = Number.isFinite(episode.number)
-          ? Math.max(episode.number, 1)
-          : 1;
         const job = await ensureJob(ctx, {
           sourceKey: args.sourceKey,
           type: "verify",
@@ -419,10 +416,10 @@ export const applyAnimeDetail = mutation({
             episodeSourceId,
             sourceEpisodeUrl: episode.sourceUrl,
           },
-          // Prioritaskan satu judul playable sebelum mengejar episode
-          // lanjutan. Episode berikutnya tetap dijadwalkan, tetapi tidak
-          // memenuhi antrean selama gelombang verifikasi episode pertama.
-          nextRunAt: now + (episodeNumber - 1) * 15 * 60_000,
+          // Completeness must not depend on delayed batches. Every missing
+          // episode becomes claimable immediately so a completed title can
+          // reach the full episode count without waiting hours.
+          nextRunAt: now,
         });
         if (job.created) queuedVerifications += 1;
       }

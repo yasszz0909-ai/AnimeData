@@ -21,6 +21,8 @@ export default defineSchema({
     type: v.string(),
     genres: v.array(v.string()),
     totalEpisodes: v.optional(v.number()),
+    regularEpisodeCount: v.optional(v.number()),
+    verifiedEpisodeCount: v.optional(v.number()),
     publicationStatus: publicationStatusValidator,
     contentPolicy: v.optional(v.literal("blocked")),
     contentPolicyReason: v.optional(v.string()),

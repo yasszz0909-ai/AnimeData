@@ -65,11 +65,16 @@ export async function recomputePublication(
     .withIndex("by_animeId_episodeKey", (q) => q.eq("animeId", animeId))
     .collect();
 
+  const regular = episodes.filter(
+    (episode) => !episode.isSpecial && episode.number !== undefined
+  );
   const status = decidePublication(anime, episodes);
   const now = Date.now();
 
   await ctx.db.patch(animeId, {
     publicationStatus: status,
+    regularEpisodeCount: regular.length,
+    verifiedEpisodeCount: regular.filter((episode) => episode.status === "VERIFIED").length,
     lastVerifiedAt: status === "PLAYABLE" ? now : anime.lastVerifiedAt,
     updatedAt: now,
   });

@@ -17,6 +17,8 @@ function publicAnime(anime: Doc<"anime">) {
     type: anime.type,
     genres: anime.genres,
     totalEpisodes: anime.totalEpisodes,
+    regularEpisodeCount: anime.regularEpisodeCount ?? null,
+    verifiedEpisodeCount: anime.verifiedEpisodeCount ?? null,
     publicationStatus: anime.publicationStatus,
     sourceStatus: anime.sourceStatus,
     firstAiredAt: anime.firstAiredAt,
