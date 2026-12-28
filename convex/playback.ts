@@ -31,6 +31,7 @@ export const getStream = query({
       animeId: stream.animeId,
       mediaUrl: stream.mediaUrl,
       embedUrl: stream.embedUrl,
+      playbackMode: stream.playbackMode ?? "direct",
       mediaType: stream.mediaType,
       headers: stream.headers,
       quality: stream.quality,

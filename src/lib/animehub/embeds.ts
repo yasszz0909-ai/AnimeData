@@ -14,6 +14,34 @@ const browserHeaders = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
 };
 
+export function isUnsupportedEmbedHostError(error: unknown): boolean {
+  return (
+    error instanceof Error && error.message.startsWith("Host embed belum didukung")
+  );
+}
+
+/**
+ * A remote player that runs its own JavaScript can be embedded even when the
+ * direct HLS/MP4 URL is not present in its HTML. We only accept the fallback
+ * when the page itself responds successfully.
+ */
+export async function verifyEmbedPage(
+  client: SourceHttpClient,
+  embedUrl: string,
+  referer: string
+): Promise<boolean> {
+  try {
+    const html = await client.requestText(
+      embedUrl,
+      { headers: { referer } },
+      { maxAttempts: 1 }
+    );
+    return /<html|<iframe|<script/i.test(html);
+  } catch {
+    return false;
+  }
+}
+
 function decodeHtmlScript(value: string): string {
   return value
     .replace(/&quot;/g, '"')
@@ -47,6 +75,96 @@ function qualityFromItag(itag: number): number {
     78: 480,
   };
   return table[itag] ?? itag;
+}
+
+function decodeEscapedUrl(value: string): string {
+  return value
+    .replace(/\\u002[fF]/g, "/")
+    .replace(/\\\//g, "/")
+    .replace(/&amp;/g, "&")
+    .replace(/\\u0026/gi, "&")
+    .trim();
+}
+
+function collectJsonMediaUrls(value: unknown, output: string[], depth = 0): void {
+  if (depth > 8 || value === null || value === undefined) return;
+  if (typeof value === "string") {
+    if (/^https?:\/\//i.test(value)) output.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectJsonMediaUrls(item, output, depth + 1);
+    return;
+  }
+  if (typeof value !== "object") return;
+  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+    const normalizedKey = key.toLowerCase();
+    if (
+      typeof nested === "string" &&
+      /^(url|file|src|source|video|videourl|stream|streamurl|hls|contenturl|playlist)$/.test(
+        normalizedKey
+      )
+    ) {
+      const candidate = decodeEscapedUrl(nested);
+      if (/^https?:\/\//i.test(candidate)) output.push(candidate);
+    } else {
+      collectJsonMediaUrls(nested, output, depth + 1);
+    }
+  }
+}
+
+function extractGenericMedia(html: string, embedUrl: string): string | null {
+  const decoded = decodeEscapedUrl(html);
+  const candidates: string[] = [];
+
+  const add = (value: string | undefined) => {
+    if (!value) return;
+    const candidate = decodeEscapedUrl(value);
+    if (!/^https?:\/\//i.test(candidate)) return;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.hostname === new URL(embedUrl).hostname) return;
+    } catch {
+      return;
+    }
+    candidates.push(candidate);
+  };
+
+  for (const match of decoded.matchAll(
+    /https?:\/\/[^"'\\\s<>]+googlevideo\.com\/videoplayback[^"'\\\s<>]*/gi
+  )) {
+    add(match[0]);
+  }
+  for (const match of decoded.matchAll(
+    /https?:\/\/[^"'\\\s<>]+\.(?:m3u8|mp4)(?:\?[^"'\\\s<>]*)?/gi
+  )) {
+    add(match[0]);
+  }
+
+  // Many players initialize a JavaScript object instead of exposing a direct
+  // video element. Parse any JSON-ish config and collect common URL fields.
+  const objectMatches = decoded.match(/\{[\s\S]{0,40000}\}/g) ?? [];
+  for (const objectMatch of objectMatches.slice(0, 20)) {
+    try {
+      const parsed = JSON.parse(objectMatch);
+      collectJsonMediaUrls(parsed, candidates);
+    } catch {
+      // Not JSON, or larger than our bounded object window.
+    }
+  }
+
+  const unique = Array.from(new Set(candidates));
+  unique.sort((a, b) => {
+    const score = (url: string) => {
+      let value = 0;
+      if (/\.m3u8(?:\?|$)/i.test(url) || /\/manifest\/|\/playlist\.m3u8/i.test(url)) value += 3;
+      if (/\.mp4(?:\?|$)/i.test(url)) value += 2;
+      if (/googlevideo\.com\/videoplayback/i.test(url)) value += 1;
+      return value;
+    };
+    return score(b) - score(a);
+  });
+  return unique[0] ?? null;
 }
 
 function extractBloggerMedia(html: string): string | null {
@@ -143,6 +261,19 @@ export async function resolveEmbedMedia(
       mediaType: "mp4",
       headers: { ...browserHeaders, referer: "https://www.blogger.com/" },
       server: "blogger",
+    };
+  }
+
+  // Fallback for newly added player domains. We still resolve the actual media
+  // URL and return it to the caller, which must byte-probe it before persisting.
+  const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+  const genericMediaUrl = extractGenericMedia(html, embedUrl);
+  if (genericMediaUrl) {
+    return {
+      mediaUrl: genericMediaUrl,
+      mediaType: mediaTypeFromUrl(genericMediaUrl),
+      headers,
+      server: host || "embed",
     };
   }
 

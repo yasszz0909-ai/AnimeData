@@ -42,38 +42,15 @@ function decidePublication(
     return "HIDDEN";
   }
 
-  const latest = numbers[numbers.length - 1] ?? 0;
-  const unique = new Set(numbers);
-  if (unique.size !== numbers.length) {
-    return "HIDDEN";
+  // A title does not have to be complete before it can be watched. Long
+  // ongoing series and archive titles stay visible as soon as at least one
+  // regular episode has passed playback verification. Only verified episodes
+  // are returned by the public catalog query.
+  if (regular.some((episode) => episode.status === "VERIFIED")) {
+    return "PLAYABLE";
   }
 
-  for (let number = 1; number <= latest; number += 1) {
-    if (!unique.has(number)) {
-      return "HIDDEN";
-    }
-  }
-
-  if (anime.sourceStatus === "COMPLETED") {
-    const total = anime.totalEpisodes;
-    if (!total || !Number.isInteger(total) || regular.length !== total) {
-      return "HIDDEN";
-    }
-  }
-
-  if (
-    anime.sourceStatus === "ONGOING" &&
-    (anime.totalEpisodes ?? 0) > 0 &&
-    regular.length > (anime.totalEpisodes ?? 0)
-  ) {
-    return "HIDDEN";
-  }
-
-  if (episodes.some((episode) => episode.status !== "VERIFIED")) {
-    return "HIDDEN";
-  }
-
-  return "PLAYABLE";
+  return "HIDDEN";
 }
 
 export async function recomputePublication(

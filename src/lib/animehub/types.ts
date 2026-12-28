@@ -66,6 +66,7 @@ export interface SourceEpisodeResolution {
   embedUrl: string;
   mediaUrl: string;
   mediaType: "mp4" | "hls";
+  playbackMode?: "direct" | "embed";
   quality: string;
   server: string;
   headers: Record<string, string>;

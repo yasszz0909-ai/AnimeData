@@ -10,7 +10,7 @@ import type {
   SourceEpisodeResolution,
   SourceSection,
 } from "../adapter";
-import { resolveEmbedMedia } from "../embeds";
+import { resolveEmbedMedia, verifyEmbedPage } from "../embeds";
 import {
   NoPlayableStreamError,
   SourceHttpClient,
@@ -217,6 +217,7 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
           embedUrl: embed.embedUrl,
           mediaUrl: media.mediaUrl,
           mediaType: media.mediaType,
+          playbackMode: "direct",
           quality: "default",
           server: media.server,
           headers: media.headers,
@@ -225,6 +226,23 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
         };
       } catch (error) {
         lastError = error;
+      }
+    }
+
+    for (const embed of embeds) {
+      onProgress?.(`memeriksa player embed ${embed.server}`);
+      if (await verifyEmbedPage(this.client, embed.embedUrl, episodeUrl)) {
+        return {
+          embedUrl: embed.embedUrl,
+          mediaUrl: "",
+          mediaType: "mp4",
+          playbackMode: "embed",
+          quality: "default",
+          server: embed.server,
+          headers: {},
+          expiresAt: null,
+          bytesVerified: 0,
+        };
       }
     }
 

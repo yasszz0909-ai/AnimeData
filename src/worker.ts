@@ -229,6 +229,18 @@ async function processVerify(job: ClaimedJob) {
     payload.sourceEpisodeUrl,
     (stage) => console.log(`[verify] ${stage}`)
   );
+  if (resolution.playbackMode === "embed") {
+    return await client.mutation(api.ingest.saveEmbedStream, {
+      token: collectorToken,
+      animeId: payload.animeId,
+      episodeId: payload.episodeId,
+      sourceKey: job.sourceKey,
+      quality: resolution.quality,
+      server: resolution.server,
+      embedUrl: resolution.embedUrl,
+    });
+  }
+
   const expiresAt = resolution.expiresAt
     ? Date.parse(resolution.expiresAt)
     : Date.now() + 45 * 60 * 1000;

@@ -127,6 +127,9 @@ export const get = query({
               .map((stream) => ({
                 id: stream._id,
                 quality: stream.quality,
+                playbackMode: stream.playbackMode ?? "direct",
+                embedUrl:
+                  stream.playbackMode === "embed" ? stream.embedUrl : undefined,
               })),
           };
         })

@@ -385,6 +385,7 @@ export const saveStream = mutation({
       embedUrl: args.embedUrl,
       mediaUrl: args.mediaUrl,
       mediaType: args.mediaType,
+      playbackMode: "direct",
       headers: args.headers,
       bytesVerified: args.bytesVerified,
       verifiedAt: now,
@@ -402,6 +403,83 @@ export const saveStream = mutation({
 
     const publicationStatus = await recomputePublication(ctx, args.animeId);
     return { publicationStatus };
+  },
+});
+
+export const saveEmbedStream = mutation({
+  args: {
+    token: v.string(),
+    animeId: v.id("anime"),
+    episodeId: v.id("episodes"),
+    sourceKey: v.string(),
+    quality: v.string(),
+    server: v.string(),
+    embedUrl: v.string(),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const episode = await ctx.db.get(args.episodeId);
+    if (!episode || episode.animeId !== args.animeId) {
+      throw new Error("Episode tidak cocok dengan anime");
+    }
+
+    const anime = await ctx.db.get(args.animeId);
+    if (!anime || anime.contentPolicy === "blocked") {
+      return { publicationStatus: "HIDDEN", blocked: true };
+    }
+
+    let parsedEmbed: URL;
+    try {
+      parsedEmbed = new URL(args.embedUrl);
+    } catch {
+      throw new Error("URL embed tidak valid");
+    }
+    if (parsedEmbed.protocol !== "https:") {
+      throw new Error("URL embed harus menggunakan HTTPS");
+    }
+
+    const now = Date.now();
+    const previousStreams = await ctx.db
+      .query("streams")
+      .withIndex("by_episodeId_verifiedAt", (q) =>
+        q.eq("episodeId", args.episodeId)
+      )
+      .collect();
+
+    for (const previous of previousStreams) {
+      if (previous.sourceKey === args.sourceKey && previous.staleAt === undefined) {
+        await ctx.db.patch(previous._id, { staleAt: now });
+      }
+    }
+
+    await ctx.db.insert("streams", {
+      episodeId: args.episodeId,
+      animeId: args.animeId,
+      sourceKey: args.sourceKey,
+      quality: args.quality,
+      server: args.server,
+      embedUrl: args.embedUrl,
+      mediaUrl: "",
+      mediaType: "mp4",
+      playbackMode: "embed",
+      headers: {},
+      bytesVerified: 0,
+      verifiedAt: now,
+      expiresAt: now,
+      createdAt: now,
+    });
+
+    await ctx.db.patch(args.episodeId, {
+      status: "VERIFIED",
+      verifiedAt: now,
+      nextVerificationAt: undefined,
+      lastError: undefined,
+      updatedAt: now,
+    });
+
+    const publicationStatus = await recomputePublication(ctx, args.animeId);
+    return { publicationStatus, playbackMode: "embed" as const };
   },
 });
 

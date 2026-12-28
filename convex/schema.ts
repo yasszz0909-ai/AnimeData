@@ -101,6 +101,7 @@ export default defineSchema({
     embedUrl: v.optional(v.string()),
     mediaUrl: v.string(),
     mediaType: v.union(v.literal("mp4"), v.literal("hls")),
+    playbackMode: v.optional(v.union(v.literal("direct"), v.literal("embed"))),
     headers: v.record(v.string(), v.string()),
     bytesVerified: v.number(),
     verifiedAt: v.number(),

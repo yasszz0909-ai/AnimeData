@@ -14,7 +14,7 @@ import type {
   SourceEpisodeResolution,
   SourceSection,
 } from "../adapter";
-import { resolveEmbedMedia } from "../embeds";
+import { resolveEmbedMedia, verifyEmbedPage } from "../embeds";
 import {
   NoPlayableStreamError,
   SourceHttpClient,
@@ -198,6 +198,7 @@ export class OploverzAdapter implements AnimeSourceAdapter {
           embedUrl,
           mediaUrl: media.mediaUrl,
           mediaType: media.mediaType,
+          playbackMode: "direct",
           quality: cleanText(candidate.source).match(/\d{3,4}p/i)?.[0]?.toLowerCase() ?? "default",
           server: media.server,
           headers: media.headers,
@@ -206,6 +207,25 @@ export class OploverzAdapter implements AnimeSourceAdapter {
         };
       } catch (error) {
         lastError = error;
+      }
+    }
+
+    for (const candidate of candidates) {
+      const embedUrl = absoluteUrl(candidate.url, OPLOVERZ_SITE_URL);
+      if (!embedUrl) continue;
+      onProgress?.("memeriksa player embed Oploverz");
+      if (await verifyEmbedPage(this.client, embedUrl, episodeUrl)) {
+        return {
+          embedUrl,
+          mediaUrl: "",
+          mediaType: "mp4",
+          playbackMode: "embed",
+          quality: cleanText(candidate.source).match(/\d{3,4}p/i)?.[0]?.toLowerCase() ?? "default",
+          server: "oploverz",
+          headers: {},
+          expiresAt: null,
+          bytesVerified: 0,
+        };
       }
     }
 

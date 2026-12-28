@@ -4,6 +4,7 @@ import { query } from "./_generated/server";
 import { mutation } from "./_generated/server";
 import { assertCollectorToken } from "./lib/auth";
 import { ensureJob } from "./lib/jobs";
+import { recomputePublication } from "./lib/publication";
 
 const DEFAULT_LEASE_MS = 5 * 60 * 1000;
 
@@ -158,6 +159,35 @@ export const stats = query({
         };
       });
 
+    const hostErrorSamples: Array<{
+      sourceKey: string;
+      status: string;
+      error?: string;
+      sourceEpisodeUrl?: unknown;
+    }> = [];
+    const seenHostErrors = new Set<string>();
+    for (const job of jobRows) {
+      if (
+        job.type !== "verify" ||
+        !job.lastError?.startsWith("Host embed belum didukung") ||
+        seenHostErrors.has(job.lastError)
+      ) {
+        continue;
+      }
+      seenHostErrors.add(job.lastError);
+      const payload =
+        job.payload && typeof job.payload === "object"
+          ? (job.payload as Record<string, unknown>)
+          : {};
+      hostErrorSamples.push({
+        sourceKey: job.sourceKey,
+        status: job.status,
+        error: job.lastError,
+        sourceEpisodeUrl: payload.sourceEpisodeUrl,
+      });
+      if (hostErrorSamples.length >= 8) break;
+    }
+
     return {
       anime: {
         total: animeRows.length,
@@ -173,6 +203,7 @@ export const stats = query({
         queuedBySourceType,
         failedBySourceType,
         failedSamples,
+        hostErrorSamples,
         topErrors: Object.entries(errors)
           .sort((a, b) => b[1] - a[1])
           .slice(0, 5),
@@ -183,6 +214,24 @@ export const stats = query({
         withEmbed: streamRows.filter((row) => Boolean(row.embedUrl)).length,
       },
     };
+  },
+});
+
+export const recomputeAllPublications = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+    const animeRows = await ctx.db.query("anime").collect();
+    let playable = 0;
+    let hidden = 0;
+    let comingSoon = 0;
+    for (const anime of animeRows) {
+      const status = await recomputePublication(ctx, anime._id);
+      if (status === "PLAYABLE") playable += 1;
+      else if (status === "COMING_SOON") comingSoon += 1;
+      else hidden += 1;
+    }
+    return { total: animeRows.length, playable, hidden, comingSoon };
   },
 });
 
