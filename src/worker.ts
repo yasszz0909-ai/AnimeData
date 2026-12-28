@@ -288,6 +288,26 @@ async function main() {
         `Job ${job.id} slot=${slot} type=${job.type} source=${job.sourceKey} attempts=${job.attempts}`
       );
 
+      // Legacy verification jobs from older collector runs can keep a title
+      // stuck for hours because every retry re-downloads a dead embed page.
+      // Give a fresh job two real attempts, then retire it so the queue can
+      // move on to current discovery and detail work.
+      if (job.type === "verify" && job.attempts >= 3) {
+        const message = "Verifikasi lama dibuang setelah dua percobaan gagal";
+        failed += 1;
+        console.log(`Buang ${job.id}: ${message}`);
+        try {
+          await markVerificationFailure(job, message);
+          await completeJob(job, "FAILED", message);
+        } catch (completeError) {
+          console.error(
+            `Gagal membuang job ${job.id}: ${errorMessage(completeError)}`
+          );
+        }
+        lastActivityAt = Date.now();
+        continue;
+      }
+
       try {
         const result = await processJob(job);
         await completeJob(job, "DONE");
