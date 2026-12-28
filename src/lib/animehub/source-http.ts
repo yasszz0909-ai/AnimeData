@@ -38,9 +38,28 @@ function sleep(ms: number): Promise<void> {
 export class SourceHttpClient {
   private readonly minDelayMs: number;
   private queue: Promise<unknown> = Promise.resolve();
+  private cookies = new Map<string, string>();
 
   constructor(minDelayMs = SOURCE_MIN_DELAY_MS) {
     this.minDelayMs = minDelayMs;
+  }
+
+  private addCookies(response: Response): void {
+    const headers = response.headers as unknown as { getSetCookie?: () => string[] };
+    for (const cookie of headers.getSetCookie?.() ?? []) {
+      const [pair] = cookie.split(";");
+      const separator = pair.indexOf("=");
+      if (separator > 0) {
+        this.cookies.set(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+      }
+    }
+  }
+
+  private cookieHeader(): string | null {
+    if (this.cookies.size === 0) return null;
+    return Array.from(this.cookies.entries())
+      .map(([name, value]) => `${name}=${value}`)
+      .join("; ");
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -52,10 +71,11 @@ export class SourceHttpClient {
     return run;
   }
 
-  async requestText(
+  private async requestTextInternal(
     url: string,
     init: RequestInit = {},
-    options: { maxAttempts?: number; timeoutMs?: number; allowEmpty?: boolean } = {}
+    options: { maxAttempts?: number; timeoutMs?: number; allowEmpty?: boolean } = {},
+    useSession = false
   ): Promise<string> {
     const maxAttempts = options.maxAttempts ?? 3;
     let attempt = 0;
@@ -69,6 +89,7 @@ export class SourceHttpClient {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
           try {
+            const sessionCookie = useSession ? this.cookieHeader() : null;
             const response = await fetch(url, {
               ...init,
               signal: controller.signal,
@@ -78,8 +99,10 @@ export class SourceHttpClient {
                   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
                 accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
                 ...(init.headers ?? {}),
+                ...(sessionCookie ? { cookie: sessionCookie } : {}),
               },
             });
+            if (useSession) this.addCookies(response);
             if (!response.ok) {
               throw new SourceRequestError(
                 `Permintaan sumber gagal (${response.status})`,
@@ -115,6 +138,22 @@ export class SourceHttpClient {
     }
 
     throw lastError instanceof Error ? lastError : new Error("Permintaan sumber gagal");
+  }
+
+  async requestText(
+    url: string,
+    init: RequestInit = {},
+    options: { maxAttempts?: number; timeoutMs?: number; allowEmpty?: boolean } = {}
+  ): Promise<string> {
+    return this.requestTextInternal(url, init, options, false);
+  }
+
+  async requestSessionText(
+    url: string,
+    init: RequestInit = {},
+    options: { maxAttempts?: number; timeoutMs?: number; allowEmpty?: boolean } = {}
+  ): Promise<string> {
+    return this.requestTextInternal(url, init, options, true);
   }
 
   async requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {

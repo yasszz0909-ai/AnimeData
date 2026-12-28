@@ -124,9 +124,10 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
     const sourceUrl = `${KURAMANIME_BASE_URL}/anime/${slug}`;
     const html = await this.client.requestText(sourceUrl);
     const $ = cheerio.load(html);
-    const title =
+    const rawTitle =
       cleanText($(".anime__details__title h1, .anime__details__title h2, .anime__details__text h1, h1").first().text()) ||
       cleanText($("meta[property='og:title']").attr("content") ?? "");
+    const title = rawTitle.replace(/\s*[-–|]\s*Kuramanime\b.*$/i, "").trim();
     if (!title) throw new SourceRequestError("Judul anime Kuramanime tidak ditemukan", sourceUrl);
 
     const episodes: SourceEpisodeListItem[] = [];
@@ -195,11 +196,11 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
     onProgress?: (stage: string) => void
   ): Promise<SourceEpisodeResolution> {
     onProgress?.("membaca halaman episode Kuramanime");
-    const html = await this.client.requestText(episodeUrl);
+    const html = await this.client.requestSessionText(episodeUrl);
     const $ = cheerio.load(html);
     const scriptName = $("[data-kps]").first().attr("data-kps");
     const csrfToken = $("meta[name='csrf-token']").attr("content");
-    if (!scriptName || !csrfToken) {
+    if (!csrfToken) {
       throw new NoPlayableStreamError("Token player Kuramanime tidak ditemukan", episodeUrl);
     }
 
@@ -214,9 +215,11 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
       throw new NoPlayableStreamError("Server player Kuramanime tidak ditemukan", episodeUrl);
     }
 
-    const assetsUrl = `${KURAMANIME_BASE_URL}/assets/js/${scriptName}.js`;
+    const assetsUrl = scriptName
+      ? `${KURAMANIME_BASE_URL}/assets/js/${scriptName}.js`
+      : `${KURAMANIME_BASE_URL}/assets/js/app-config-js.js`;
     onProgress?.("membaca konfigurasi player Kuramanime");
-    const script = await this.client.requestText(assetsUrl);
+    const script = await this.client.requestSessionText(assetsUrl);
     const envMatch = script.match(/window\.process\s*=\s*\{[\s\S]*?env:\s*\{([\s\S]*?)\}[\s\S]*?\}/);
     if (!envMatch) throw new SourceRequestError("Konfigurasi player Kuramanime tidak ditemukan", assetsUrl);
     const env: Record<string, string> = {};
@@ -243,15 +246,25 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
           "x-requested-with": "XMLHttpRequest",
           referer: episodeUrl,
         };
-        const tokenResponse = await this.client.requestText(`${KURAMANIME_BASE_URL}/${authPath}`, { headers });
-        const hash = tokenResponse.trim().replace(/^"|"$/g, "");
-        if (!hash) continue;
+        const tokenResponse = await this.client.requestSessionText(
+          `${KURAMANIME_BASE_URL}/${authPath}`,
+          { headers }
+        );
+        const rawToken = tokenResponse.trim().replace(/^"|"$/g, "");
+        if (!rawToken) continue;
+        let hash = rawToken;
+        try {
+          const parsed = JSON.parse(rawToken) as { token?: unknown };
+          if (typeof parsed.token === "string" && parsed.token) hash = parsed.token;
+        } catch {
+          // keep the raw token when the endpoint returns a plain string
+        }
 
         const playerUrl = new URL(episodeUrl);
         playerUrl.searchParams.set(tokenParam, hash);
         playerUrl.searchParams.set(serverParam, server.value);
         onProgress?.(`membaca player ${server.value}`);
-        const playerHtml = await this.client.requestText(playerUrl.toString(), {
+        const playerHtml = await this.client.requestSessionText(playerUrl.toString(), {
           headers: { referer: episodeUrl, "x-requested-with": "XMLHttpRequest" },
         });
         const $player = cheerio.load(playerHtml);

@@ -24,7 +24,7 @@ jobs:
       # Cloud deployment URL is not a secret. The collector token stays a secret.
       CONVEX_URL: https://expert-aardvark-101.convex.cloud
       COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
-      WORKER_MAX_JOBS: "400"
+      WORKER_MAX_JOBS: "3000"
       WORKER_MAX_RUNTIME_MS: "19800000"
       WORKER_LEASE_MS: "900000"
       WORKER_MAX_ATTEMPTS: "8"
