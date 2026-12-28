@@ -302,11 +302,28 @@ export const applyAnimeDetail = mutation({
       };
     }
 
+    // Samehadaku is useful for episode coverage but its title/synopsis/poster
+    // are often English. Keep the Indonesian metadata already supplied by an
+    // Oploverz/Otakudesu/Kuramanime/Kuronime link; refreshing Samehadaku
+    // episodes must not silently downgrade the public page.
+    let preserveMetadata = false;
+    if (args.sourceKey === "samehadaku") {
+      const links = await ctx.db
+        .query("animeSources")
+        .withIndex("by_animeId", (q) => q.eq("animeId", animeId))
+        .collect();
+      preserveMetadata = links.some((link) => link.sourceKey !== "samehadaku");
+    }
+
     await ctx.db.patch(animeId, {
-      title,
-      titleAlt: args.alternativeTitle?.trim() || undefined,
-      synopsis: args.synopsis?.trim() || undefined,
-      posterUrl: args.posterUrl?.trim() || undefined,
+      ...(preserveMetadata
+        ? {}
+        : {
+            title,
+            titleAlt: args.alternativeTitle?.trim() || undefined,
+            synopsis: args.synopsis?.trim() || undefined,
+            posterUrl: args.posterUrl?.trim() || undefined,
+          }),
       type: args.type?.trim() || "",
       year: args.year,
       totalEpisodes: args.totalEpisodes,
