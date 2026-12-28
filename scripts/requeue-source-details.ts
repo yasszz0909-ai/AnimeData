@@ -120,24 +120,35 @@ async function samehadaku(): Promise<Item[]> {
 
 async function enqueue(sourceKey: string, items: Item[]) {
   let queued = 0;
-  for (let index = 0; index < items.length; index += 25) {
+  const batchSize = 10;
+  for (let index = 0; index < items.length; index += batchSize) {
     await Promise.all(
-      items.slice(index, index + 25).map(async (item) => {
-        await client.mutation(api.collector.enqueueJob, {
-          token,
-          sourceKey,
-          type: "detail",
-          dedupeKey: `reparse:detail:${sourceKey}:${item.sourceAnimeKey}`,
-          payload: {
-            sourceAnimeKey: item.sourceAnimeKey,
-            fallbackStatus: "ONGOING",
-          },
-          nextRunAt: Date.now(),
-        });
-        queued += 1;
+      items.slice(index, index + batchSize).map(async (item) => {
+        for (let attempt = 1; attempt <= 5; attempt += 1) {
+          try {
+            await client.mutation(api.collector.enqueueJob, {
+              token,
+              sourceKey,
+              type: "detail",
+              dedupeKey: `reparse:detail:${sourceKey}:${item.sourceAnimeKey}`,
+              payload: {
+                sourceAnimeKey: item.sourceAnimeKey,
+                fallbackStatus: "ONGOING",
+              },
+              nextRunAt: Date.now(),
+            });
+            queued += 1;
+            return;
+          } catch (error) {
+            if (attempt === 5) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
+          }
+        }
       })
     );
-    console.log(`${sourceKey}: queued ${queued}/${items.length}`);
+    if ((index + batchSize) % 100 === 0 || queued === items.length) {
+      console.log(`${sourceKey}: queued ${queued}/${items.length}`);
+    }
   }
 }
 
