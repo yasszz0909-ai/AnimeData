@@ -1,0 +1,400 @@
+import { v } from "convex/values";
+
+import { mutation } from "./_generated/server";
+import { assertCollectorToken } from "./lib/auth";
+import { ensureJob } from "./lib/jobs";
+import { recomputePublication } from "./lib/publication";
+import { asciiSlug, cleanText } from "./lib/text";
+import { sourceStatusValidator } from "./lib/validators";
+
+const discoveredAnimeValidator = v.object({
+  sourceAnimeKey: v.string(),
+  sourceUrl: v.string(),
+  title: v.string(),
+  posterUrl: v.optional(v.string()),
+  sourceStatus: sourceStatusValidator,
+  latestEpisodeLabel: v.optional(v.string()),
+});
+
+const sourceEpisodeValidator = v.object({
+  sourceEpisodeKey: v.string(),
+  sourceUrl: v.string(),
+  title: v.string(),
+  number: v.number(),
+  kind: v.union(v.literal("regular"), v.literal("special")),
+});
+
+async function findOrCreateAnime(
+  ctx: Parameters<typeof recomputePublication>[0],
+  title: string,
+  fallbackKey: string
+): Promise<{ animeId: import("./_generated/dataModel").Id<"anime">; created: boolean }> {
+  const slug = asciiSlug(title) || fallbackKey;
+  const existing = await ctx.db
+    .query("anime")
+    .withIndex("by_canonicalKey", (q) => q.eq("canonicalKey", slug))
+    .unique();
+
+  if (existing) {
+    return { animeId: existing._id, created: false };
+  }
+
+  const now = Date.now();
+  const animeId = await ctx.db.insert("anime", {
+    canonicalKey: slug,
+    slug,
+    title: cleanText(title),
+    type: "",
+    genres: [],
+    publicationStatus: "HIDDEN",
+    sourceStatus: "UPCOMING",
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return { animeId, created: true };
+}
+
+export const upsertDiscoveryBatch = mutation({
+  args: {
+    token: v.string(),
+    sourceKey: v.string(),
+    items: v.array(discoveredAnimeValidator),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    let createdAnime = 0;
+    let createdSources = 0;
+    const now = Date.now();
+
+    for (const item of args.items) {
+      const title = cleanText(item.title);
+      if (!title) continue;
+
+      const found = await findOrCreateAnime(
+        ctx,
+        title,
+        `${args.sourceKey}-${item.sourceAnimeKey}`
+      );
+      if (found.created) createdAnime += 1;
+
+      await ctx.db.patch(found.animeId, {
+        title: title,
+        posterUrl: item.posterUrl?.trim() || undefined,
+        sourceStatus: item.sourceStatus,
+        updatedAt: now,
+      });
+
+      const sourceLink = await ctx.db
+        .query("animeSources")
+        .withIndex("by_sourceKey_sourceAnimeKey", (q) =>
+          q.eq("sourceKey", args.sourceKey).eq("sourceAnimeKey", item.sourceAnimeKey)
+        )
+        .unique();
+
+      if (sourceLink) {
+        await ctx.db.patch(sourceLink._id, {
+          pageUrl: item.sourceUrl,
+          sourceStatus: item.sourceStatus,
+          lastSeenAt: now,
+          updatedAt: now,
+        });
+      } else {
+        await ctx.db.insert("animeSources", {
+          animeId: found.animeId,
+          sourceKey: args.sourceKey,
+          sourceAnimeKey: item.sourceAnimeKey,
+          pageUrl: item.sourceUrl,
+          sourceStatus: item.sourceStatus,
+          lastSeenAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        createdSources += 1;
+      }
+
+      await ensureJob(ctx, {
+        sourceKey: args.sourceKey,
+        type: "detail",
+        dedupeKey: `detail:${args.sourceKey}:${item.sourceAnimeKey}`,
+        payload: {
+          sourceAnimeKey: item.sourceAnimeKey,
+          sourceUrl: item.sourceUrl,
+          fallbackStatus: item.sourceStatus,
+        },
+      });
+
+      await recomputePublication(ctx, found.animeId);
+    }
+
+    return { createdAnime, createdSources, processed: args.items.length };
+  },
+});
+
+export const applyAnimeDetail = mutation({
+  args: {
+    token: v.string(),
+    sourceKey: v.string(),
+    sourceAnimeKey: v.string(),
+    sourceUrl: v.string(),
+    title: v.string(),
+    alternativeTitle: v.optional(v.string()),
+    synopsis: v.optional(v.string()),
+    posterUrl: v.optional(v.string()),
+    type: v.optional(v.string()),
+    year: v.optional(v.number()),
+    totalEpisodes: v.optional(v.number()),
+    genres: v.array(v.string()),
+    sourceStatus: sourceStatusValidator,
+    episodes: v.array(sourceEpisodeValidator),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const now = Date.now();
+    const title = cleanText(args.title);
+    if (!title) throw new Error("Judul anime kosong");
+
+    const sourceLink = await ctx.db
+      .query("animeSources")
+      .withIndex("by_sourceKey_sourceAnimeKey", (q) =>
+        q.eq("sourceKey", args.sourceKey).eq("sourceAnimeKey", args.sourceAnimeKey)
+      )
+      .unique();
+
+    let animeId;
+    if (sourceLink) {
+      animeId = sourceLink.animeId;
+    } else {
+      const found = await findOrCreateAnime(
+        ctx,
+        title,
+        `${args.sourceKey}-${args.sourceAnimeKey}`
+      );
+      animeId = found.animeId;
+
+      await ctx.db.insert("animeSources", {
+        animeId,
+        sourceKey: args.sourceKey,
+        sourceAnimeKey: args.sourceAnimeKey,
+        pageUrl: args.sourceUrl,
+        sourceStatus: args.sourceStatus,
+        totalEpisodes: args.totalEpisodes,
+        lastSeenAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await ctx.db.patch(animeId, {
+      title,
+      titleAlt: args.alternativeTitle?.trim() || undefined,
+      synopsis: args.synopsis?.trim() || undefined,
+      posterUrl: args.posterUrl?.trim() || undefined,
+      type: args.type?.trim() || "",
+      year: args.year,
+      totalEpisodes: args.totalEpisodes,
+      genres: Array.from(new Set(args.genres.map(cleanText).filter(Boolean))),
+      sourceStatus: args.sourceStatus,
+      updatedAt: now,
+    });
+
+    if (sourceLink) {
+      await ctx.db.patch(sourceLink._id, {
+        pageUrl: args.sourceUrl,
+        sourceStatus: args.sourceStatus,
+        totalEpisodes: args.totalEpisodes,
+        lastSeenAt: now,
+        updatedAt: now,
+      });
+    }
+
+    let createdEpisodes = 0;
+    let createdEpisodeSources = 0;
+    let queuedVerifications = 0;
+
+    for (const episode of args.episodes) {
+      const episodeKey =
+        episode.kind === "special"
+          ? `s:${episode.sourceEpisodeKey}`
+          : `e:${episode.number}`;
+
+      const existingEpisode = await ctx.db
+        .query("episodes")
+        .withIndex("by_animeId_episodeKey", (q) =>
+          q.eq("animeId", animeId).eq("episodeKey", episodeKey)
+        )
+        .unique();
+
+      let episodeId;
+      if (existingEpisode) {
+        episodeId = existingEpisode._id;
+        await ctx.db.patch(episodeId, {
+          title: cleanText(episode.title),
+          number: episode.number,
+          isSpecial: episode.kind === "special",
+          updatedAt: now,
+        });
+      } else {
+        episodeId = await ctx.db.insert("episodes", {
+          animeId,
+          episodeKey,
+          number: episode.number,
+          title: cleanText(episode.title),
+          isSpecial: episode.kind === "special",
+          status: "PENDING",
+          createdAt: now,
+          updatedAt: now,
+        });
+        createdEpisodes += 1;
+      }
+
+      const existingSource = await ctx.db
+        .query("episodeSources")
+        .withIndex("by_sourceKey_sourceEpisodeKey", (q) =>
+          q
+            .eq("sourceKey", args.sourceKey)
+            .eq("sourceEpisodeKey", episode.sourceEpisodeKey)
+        )
+        .unique();
+
+      if (existingSource) {
+        await ctx.db.patch(existingSource._id, {
+          episodeId,
+          pageUrl: episode.sourceUrl,
+          lastSeenAt: now,
+          updatedAt: now,
+        });
+        continue;
+      }
+
+      const episodeSourceId = await ctx.db.insert("episodeSources", {
+        episodeId,
+        animeId,
+        sourceKey: args.sourceKey,
+        sourceEpisodeKey: episode.sourceEpisodeKey,
+        pageUrl: episode.sourceUrl,
+        lastSeenAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      createdEpisodeSources += 1;
+
+      const episodeDoc = await ctx.db.get(episodeId);
+      if (episodeDoc && episodeDoc.status !== "VERIFIED") {
+        const job = await ensureJob(ctx, {
+          sourceKey: args.sourceKey,
+          type: "verify",
+          dedupeKey: `verify:${args.sourceKey}:${episode.sourceEpisodeKey}`,
+          payload: {
+            animeId,
+            episodeId,
+            episodeSourceId,
+            sourceEpisodeUrl: episode.sourceUrl,
+          },
+        });
+        if (job.created) queuedVerifications += 1;
+      }
+    }
+
+    const publicationStatus = await recomputePublication(ctx, animeId);
+    return {
+      animeId,
+      createdEpisodes,
+      createdEpisodeSources,
+      queuedVerifications,
+      publicationStatus,
+    };
+  },
+});
+
+export const saveStream = mutation({
+  args: {
+    token: v.string(),
+    animeId: v.id("anime"),
+    episodeId: v.id("episodes"),
+    sourceKey: v.string(),
+    quality: v.string(),
+    server: v.string(),
+    mediaUrl: v.string(),
+    mediaType: v.union(v.literal("mp4"), v.literal("hls")),
+    headers: v.record(v.string(), v.string()),
+    bytesVerified: v.number(),
+    expiresAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const episode = await ctx.db.get(args.episodeId);
+    if (!episode || episode.animeId !== args.animeId) {
+      throw new Error("Episode tidak cocok dengan anime");
+    }
+
+    const now = Date.now();
+    const previousStreams = await ctx.db
+      .query("streams")
+      .withIndex("by_episodeId_verifiedAt", (q) =>
+        q.eq("episodeId", args.episodeId)
+      )
+      .collect();
+
+    for (const previous of previousStreams) {
+      if (previous.sourceKey === args.sourceKey && previous.staleAt === undefined) {
+        await ctx.db.patch(previous._id, { staleAt: now });
+      }
+    }
+
+    await ctx.db.insert("streams", {
+      episodeId: args.episodeId,
+      animeId: args.animeId,
+      sourceKey: args.sourceKey,
+      quality: args.quality,
+      server: args.server,
+      mediaUrl: args.mediaUrl,
+      mediaType: args.mediaType,
+      headers: args.headers,
+      bytesVerified: args.bytesVerified,
+      verifiedAt: now,
+      expiresAt: args.expiresAt,
+      createdAt: now,
+    });
+
+    await ctx.db.patch(args.episodeId, {
+      status: "VERIFIED",
+      verifiedAt: now,
+      nextVerificationAt: undefined,
+      lastError: undefined,
+      updatedAt: now,
+    });
+
+    const publicationStatus = await recomputePublication(ctx, args.animeId);
+    return { publicationStatus };
+  },
+});
+
+export const markVerificationFailure = mutation({
+  args: {
+    token: v.string(),
+    episodeId: v.id("episodes"),
+    error: v.string(),
+    nextVerificationAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const episode = await ctx.db.get(args.episodeId);
+    if (!episode || episode.status === "VERIFIED") {
+      return null;
+    }
+
+    await ctx.db.patch(args.episodeId, {
+      status: "PENDING",
+      lastError: args.error.slice(0, 500),
+      nextVerificationAt: args.nextVerificationAt,
+      updatedAt: Date.now(),
+    });
+
+    return null;
+  },
+});

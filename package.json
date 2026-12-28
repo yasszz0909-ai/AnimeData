@@ -1,0 +1,25 @@
+{
+  "name": "animehub-collector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Collector and stream verifier for AnimeHub",
+  "scripts": {
+    "dev": "convex dev",
+    "codegen": "convex codegen",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test",
+    "worker": "tsx src/worker.ts",
+    "smoke:discover": "tsx scripts/smoke-otakudesu.ts",
+    "smoke:play": "tsx scripts/smoke-otakudesu-play.ts"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "convex": "^1.52.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^7.1.2"
+  }
+}

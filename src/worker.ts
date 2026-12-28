@@ -1,0 +1,315 @@
+import { randomUUID } from "node:crypto";
+
+import { ConvexHttpClient } from "convex/browser";
+import { anyApi } from "convex/server";
+
+import type { AnimeSourceAdapter, SourceSection } from "./lib/animehub/adapter";
+import type { SourceStatus } from "./lib/animehub/types";
+import { createAdapter, SUPPORTED_SOURCE_KEYS } from "./sources";
+
+const api = anyApi as any;
+const MAX_ATTEMPTS = Number(process.env.WORKER_MAX_ATTEMPTS ?? 8);
+const MAX_JOBS = Number(process.env.WORKER_MAX_JOBS ?? 400);
+const MAX_RUNTIME_MS = Number(process.env.WORKER_MAX_RUNTIME_MS ?? 5.5 * 60 * 60 * 1000);
+const LEASE_MS = Number(process.env.WORKER_LEASE_MS ?? 15 * 60 * 1000);
+const MAX_DISCOVERY_PAGE = Number(process.env.MAX_DISCOVERY_PAGE ?? 240);
+
+function requireEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Environment ${name} belum diset`);
+  return value;
+}
+
+const convexUrl = requireEnv("CONVEX_URL");
+const collectorToken = requireEnv("COLLECTOR_TOKEN");
+const client = new ConvexHttpClient(convexUrl);
+const workerId = `gha-${process.env.GITHUB_RUN_ID ?? "local"}-${randomUUID()}`;
+const startedAt = Date.now();
+const adapters = new Map<string, AnimeSourceAdapter>();
+
+function getAdapter(sourceKey: string): AnimeSourceAdapter | null {
+  const existing = adapters.get(sourceKey);
+  if (existing) return existing;
+  const adapter = createAdapter(sourceKey);
+  if (adapter) adapters.set(sourceKey, adapter);
+  return adapter;
+}
+
+interface ClaimedJob {
+  id: string;
+  type: "discover" | "detail" | "verify";
+  sourceKey: string;
+  payload: Record<string, unknown>;
+  attempts: number;
+}
+
+interface VerifyPayload {
+  animeId: string;
+  episodeId: string;
+  sourceEpisodeUrl: string;
+}
+
+function retryDelayMs(attempts: number): number {
+  return Math.min(60 * 60 * 1000, 5 * 60 * 1000 * 2 ** Math.max(attempts - 1, 0));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function seedInitialJobs() {
+  for (const sourceKey of SUPPORTED_SOURCE_KEYS) {
+    for (const section of ["ongoing", "completed"] as SourceSection[]) {
+      await client.mutation(api.collector.enqueueJob, {
+        token: collectorToken,
+        sourceKey,
+        type: "discover",
+        dedupeKey: `discover:${sourceKey}:${section}:1`,
+        payload: { section, page: 1 },
+      });
+    }
+  }
+}
+
+async function enqueueNextPage(
+  sourceKey: string,
+  section: SourceSection,
+  currentPage: number
+) {
+  const nextPage = currentPage + 1;
+  if (nextPage > MAX_DISCOVERY_PAGE) return;
+
+  await client.mutation(api.collector.enqueueJob, {
+    token: collectorToken,
+    sourceKey,
+    type: "discover",
+    dedupeKey: `discover:${sourceKey}:${section}:${nextPage}`,
+    payload: { section, page: nextPage },
+  });
+}
+
+async function processDiscover(job: ClaimedJob) {
+  const payload = job.payload as {
+    section?: SourceSection;
+    page?: number;
+  };
+  if (
+    (payload.section !== "ongoing" && payload.section !== "completed") ||
+    !Number.isInteger(payload.page) ||
+    Number(payload.page) < 1
+  ) {
+    throw new Error("Payload discovery tidak valid");
+  }
+
+  const pageNumber = Number(payload.page);
+  const adapter = getAdapter(job.sourceKey);
+  if (!adapter) throw new Error(`Sumber belum didukung: ${job.sourceKey}`);
+
+  const page = await adapter.discoverPage(payload.section, pageNumber);
+  await client.mutation(api.ingest.upsertDiscoveryBatch, {
+    token: collectorToken,
+    sourceKey: job.sourceKey,
+    items: page.items.map((item) => ({
+      sourceAnimeKey: item.sourceId,
+      sourceUrl: item.sourceUrl,
+      title: item.title,
+      posterUrl: item.posterUrl ?? undefined,
+      sourceStatus: item.sourceStatus,
+      latestEpisodeLabel: item.latestEpisodeLabel ?? undefined,
+    })),
+  });
+
+  if (page.hasNextPage) {
+    await enqueueNextPage(job.sourceKey, payload.section, page.page);
+  }
+
+  return { section: payload.section, page: page.page, items: page.items.length };
+}
+
+async function processDetail(job: ClaimedJob) {
+  const payload = job.payload as {
+    sourceAnimeKey?: string;
+    fallbackStatus?: SourceStatus;
+  };
+  if (!payload.sourceAnimeKey) {
+    throw new Error("Payload detail tidak memiliki sourceAnimeKey");
+  }
+
+  const adapter = getAdapter(job.sourceKey);
+  if (!adapter) throw new Error(`Sumber belum didukung: ${job.sourceKey}`);
+
+  const fallbackStatus =
+    payload.fallbackStatus === "COMPLETED" || payload.fallbackStatus === "UPCOMING"
+      ? payload.fallbackStatus
+      : "ONGOING";
+  const detail = await adapter.fetchAnimeDetail(
+    payload.sourceAnimeKey,
+    fallbackStatus
+  );
+
+  const result = await client.mutation(api.ingest.applyAnimeDetail, {
+    token: collectorToken,
+    sourceKey: job.sourceKey,
+    sourceAnimeKey: detail.sourceId,
+    sourceUrl: detail.sourceUrl,
+    title: detail.title,
+    alternativeTitle: detail.alternativeTitle ?? undefined,
+    synopsis: detail.synopsis || undefined,
+    posterUrl: detail.posterUrl ?? undefined,
+    type: detail.type ?? undefined,
+    year: detail.year ?? undefined,
+    totalEpisodes: detail.totalEpisodes ?? undefined,
+    genres: detail.genres,
+    sourceStatus: detail.sourceStatus,
+    episodes: detail.episodes.map((episode) => ({
+      sourceEpisodeKey: episode.sourceId,
+      sourceUrl: episode.sourceUrl,
+      title: episode.title,
+      number: episode.number,
+      kind: episode.kind,
+    })),
+  });
+
+  return { title: detail.title, episodes: detail.episodes.length, ...result };
+}
+
+async function processVerify(job: ClaimedJob) {
+  const payload = job.payload as Partial<VerifyPayload>;
+  if (!payload.sourceEpisodeUrl) {
+    throw new Error("Payload verifikasi tidak memiliki sourceEpisodeUrl");
+  }
+
+  const adapter = getAdapter(job.sourceKey);
+  if (!adapter) throw new Error(`Sumber belum didukung: ${job.sourceKey}`);
+
+  const resolution = await adapter.resolveEpisodeStream(
+    payload.sourceEpisodeUrl,
+    (stage) => console.log(`[verify] ${stage}`)
+  );
+  const expiresAt = resolution.expiresAt
+    ? Date.parse(resolution.expiresAt)
+    : Date.now() + 45 * 60 * 1000;
+
+  return await client.mutation(api.ingest.saveStream, {
+    token: collectorToken,
+    animeId: payload.animeId,
+    episodeId: payload.episodeId,
+    sourceKey: job.sourceKey,
+    quality: resolution.quality,
+    server: resolution.server,
+    mediaUrl: resolution.mediaUrl,
+    mediaType: resolution.mediaType,
+    headers: resolution.headers,
+    bytesVerified: resolution.bytesVerified,
+    expiresAt,
+  });
+}
+
+async function completeJob(
+  job: ClaimedJob,
+  status: "DONE" | "QUEUED" | "FAILED",
+  lastError?: string
+) {
+  const nextRunAt =
+    status === "QUEUED" ? Date.now() + retryDelayMs(job.attempts) : undefined;
+  await client.mutation(api.collector.completeJob, {
+    token: collectorToken,
+    jobId: job.id,
+    status,
+    nextRunAt,
+    lastError,
+  });
+}
+
+async function markVerificationFailure(job: ClaimedJob, error: string) {
+  const payload = job.payload as Partial<VerifyPayload>;
+  if (!payload.episodeId) return;
+
+  await client.mutation(api.ingest.markVerificationFailure, {
+    token: collectorToken,
+    episodeId: payload.episodeId,
+    error,
+    nextVerificationAt: Date.now() + retryDelayMs(job.attempts),
+  });
+}
+
+async function processJob(job: ClaimedJob) {
+  if (job.type === "discover") return processDiscover(job);
+  if (job.type === "detail") return processDetail(job);
+  if (job.type === "verify") return processVerify(job);
+  throw new Error(`Tipe job tidak dikenal: ${String(job.type)}`);
+}
+
+async function main() {
+  console.log(`Worker ${workerId} mulai`);
+  let processed = 0;
+  let failed = 0;
+  let idle = false;
+
+  // Starting the workflow is enough to begin the crawl. Dedupe keys make this
+  // safe even when the workflow is triggered repeatedly.
+  await seedInitialJobs();
+
+  while (
+    processed < MAX_JOBS &&
+    !idle &&
+    Date.now() - startedAt < MAX_RUNTIME_MS
+  ) {
+    const jobs = (await client.mutation(api.collector.claimJobs, {
+      token: collectorToken,
+      workerId,
+      limit: 1,
+      leaseMs: LEASE_MS,
+    })) as ClaimedJob[];
+
+    if (jobs.length === 0) {
+      idle = true;
+      break;
+    }
+
+    const job = jobs[0];
+    if (!job) continue;
+
+    console.log(
+      `Job ${job.id} type=${job.type} source=${job.sourceKey} attempts=${job.attempts}`
+    );
+
+    try {
+      const result = await processJob(job);
+      await completeJob(job, "DONE");
+      processed += 1;
+      console.log(`Selesai: ${JSON.stringify(result)}`);
+    } catch (error) {
+      failed += 1;
+      const message = errorMessage(error);
+      console.error(`Gagal ${job.id}: ${message}`);
+
+      try {
+        if (job.type === "verify") {
+          await markVerificationFailure(job, message);
+        }
+        if (job.attempts >= MAX_ATTEMPTS) {
+          await completeJob(job, "FAILED", message);
+        } else {
+          await completeJob(job, "QUEUED", message);
+        }
+      } catch (completeError) {
+        console.error(
+          `Gagal memperbarui job ${job.id}: ${errorMessage(completeError)}`
+        );
+      }
+    }
+  }
+
+  console.log(
+    JSON.stringify({
+      workerId,
+      processed,
+      failed,
+      elapsedMs: Date.now() - startedAt,
+      idle,
+    })
+  );
+}
+
+await main();
