@@ -290,10 +290,11 @@ async function main() {
 
       // Legacy verification jobs from older collector runs can keep a title
       // stuck for hours because every retry re-downloads a dead embed page.
-      // Give a fresh job two real attempts, then retire it so the queue can
-      // move on to current discovery and detail work.
-      if (job.type === "verify" && job.attempts >= 3) {
-        const message = "Verifikasi lama dibuang setelah dua percobaan gagal";
+      // Give a fresh job one real attempt, then retire it so the queue can
+      // move on to current discovery and detail work. A later sync can queue
+      // the same episode again once it is stale.
+      if (job.type === "verify" && job.attempts >= 2) {
+        const message = "Verifikasi lama dibuang setelah satu percobaan gagal";
         failed += 1;
         console.log(`Buang ${job.id}: ${message}`);
         try {
