@@ -585,6 +585,105 @@ export const saveEmbedStream = mutation({
   },
 });
 
+export const mergeDuplicate = mutation({
+  args: {
+    token: v.string(),
+    keepAnimeId: v.id("anime"),
+    dropAnimeId: v.id("anime"),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+    if (args.keepAnimeId === args.dropAnimeId) {
+      throw new Error("Anime yang digabung harus berbeda");
+    }
+
+    const keep = await ctx.db.get(args.keepAnimeId);
+    const drop = await ctx.db.get(args.dropAnimeId);
+    if (!keep || !drop) throw new Error("Anime tidak ditemukan");
+
+    const dropSources = await ctx.db
+      .query("animeSources")
+      .withIndex("by_animeId", (q) => q.eq("animeId", args.dropAnimeId))
+      .collect();
+    for (const source of dropSources) {
+      const existing = await ctx.db
+        .query("animeSources")
+        .withIndex("by_sourceKey_sourceAnimeKey", (q) =>
+          q.eq("sourceKey", source.sourceKey).eq("sourceAnimeKey", source.sourceAnimeKey)
+        )
+        .unique();
+      if (existing && existing._id !== source._id) {
+        await ctx.db.delete(source._id);
+      } else {
+        await ctx.db.patch(source._id, {
+          animeId: args.keepAnimeId,
+          updatedAt: Date.now(),
+        });
+      }
+    }
+
+    const dropEpisodes = await ctx.db
+      .query("episodes")
+      .withIndex("by_animeId_episodeKey", (q) => q.eq("animeId", args.dropAnimeId))
+      .collect();
+    for (const dropEpisode of dropEpisodes) {
+      const keepEpisode = await ctx.db
+        .query("episodes")
+        .withIndex("by_animeId_episodeKey", (q) =>
+          q.eq("animeId", args.keepAnimeId).eq("episodeKey", dropEpisode.episodeKey)
+        )
+        .unique();
+
+      if (!keepEpisode) {
+        await ctx.db.patch(dropEpisode._id, {
+          animeId: args.keepAnimeId,
+          updatedAt: Date.now(),
+        });
+        continue;
+      }
+
+      const streams = await ctx.db
+        .query("streams")
+        .withIndex("by_episodeId_verifiedAt", (q) => q.eq("episodeId", dropEpisode._id))
+        .collect();
+      for (const stream of streams) {
+        await ctx.db.patch(stream._id, {
+          animeId: args.keepAnimeId,
+          episodeId: keepEpisode._id,
+        });
+      }
+
+      const sources = await ctx.db
+        .query("episodeSources")
+        .withIndex("by_episodeId", (q) => q.eq("episodeId", dropEpisode._id))
+        .collect();
+      for (const source of sources) {
+        const existing = await ctx.db
+          .query("episodeSources")
+          .withIndex("by_sourceKey_sourceEpisodeKey", (q) =>
+            q.eq("sourceKey", source.sourceKey).eq("sourceEpisodeKey", source.sourceEpisodeKey)
+          )
+          .unique();
+        if (existing && existing._id !== source._id) {
+          await ctx.db.delete(source._id);
+        } else {
+          await ctx.db.patch(source._id, {
+            animeId: args.keepAnimeId,
+            episodeId: keepEpisode._id,
+            updatedAt: Date.now(),
+          });
+        }
+      }
+
+      await ctx.db.delete(dropEpisode._id);
+    }
+
+    await ctx.db.delete(args.dropAnimeId);
+    await recomputePublication(ctx, args.keepAnimeId);
+    return { merged: true };
+  },
+});
+
 export const markVerificationFailure = mutation({
   args: {
     token: v.string(),
