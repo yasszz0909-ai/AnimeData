@@ -16,7 +16,7 @@ export const OPLOVERZ_SITE_URL = "https://oploverz.xin";
 export const OPLOVERZ_API_URL = "https://backapi.oploverz.ac";
 export const SAMEHADAKU_BASE_URL = "https://samehadaku.li";
 export const KURONIME_BASE_URL = "https://kuronime.sbs";
-export const KURAMANIME_BASE_URL = "https://v20.kuramanime.ing";
+export const KURAMANIME_BASE_URL = "https://v21.kuramanime.bet";
 
 export const SOURCE_OK_AFTER_MS = 24 * 60 * 60 * 1000;
 export const SOURCE_OK_AFTER_COMPLETED_MS = 7 * 24 * 60 * 60 * 1000;

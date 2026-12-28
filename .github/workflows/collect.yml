@@ -30,9 +30,9 @@ jobs:
       WORKER_MAX_ATTEMPTS: "8"
       WORKER_CONCURRENCY: "3"
       MAX_DISCOVERY_PAGE: "1000"
-      # Kuronime kembali dapat diakses; Otakudesu memakai halaman embed saat
-      # URL video langsung tidak tersedia. Kuramanime masih diblokir.
-      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime"
+      # Lima sumber aktif. URL video yang tidak berlaku lagi memakai fallback
+      # halaman embed/pemutar sumber.
+      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
