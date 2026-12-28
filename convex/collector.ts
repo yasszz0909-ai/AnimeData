@@ -408,6 +408,45 @@ export const requeueFailedVerifications = mutation({
   },
 });
 
+export const purgeInvalidVerificationJobs = mutation({
+  args: {
+    token: v.string(),
+    sourceKey: v.string(),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+    const limit = Math.min(Math.max(args.limit ?? 500, 1), 1000);
+    let deleted = 0;
+    let scanned = 0;
+
+    for (const status of ["FAILED", "QUEUED"] as const) {
+      if (deleted >= limit) break;
+      const rows = await ctx.db
+        .query("jobs")
+        .withIndex("by_source_status_type_nextRunAt", (q) =>
+          q
+            .eq("sourceKey", args.sourceKey)
+            .eq("status", status)
+            .eq("type", "verify")
+        )
+        .take(Math.min(limit - deleted, 500));
+      scanned += rows.length;
+
+      for (const job of rows) {
+        // Only a confirmed 404 is permanently unusable. Transient 403/network
+        // errors keep their normal retry path.
+        if (!/404/.test(job.lastError ?? "")) continue;
+        await ctx.db.delete(job._id);
+        deleted += 1;
+        if (deleted >= limit) break;
+      }
+    }
+
+    return { scanned, deleted };
+  },
+});
+
 export const completeJob = mutation({
   args: {
     token: v.string(),
