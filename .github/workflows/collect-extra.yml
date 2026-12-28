@@ -1,0 +1,44 @@
+name: AnimeHub Collector Extra
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+
+concurrency:
+  group: animehub-collector-extra
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    name: Collect and verify anime (extra)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      CONVEX_URL: https://expert-aardvark-101.convex.cloud
+      COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+      WORKER_MAX_JOBS: "3000"
+      WORKER_MAX_RUNTIME_MS: "19800000"
+      WORKER_LEASE_MS: "900000"
+      WORKER_MAX_ATTEMPTS: "8"
+      WORKER_CONCURRENCY: "3"
+      MAX_DISCOVERY_PAGE: "240"
+      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Process collector queue
+        run: npx tsx src/worker.ts
