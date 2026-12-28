@@ -11,6 +11,7 @@ import type {
   SourceMirrorDescriptor,
   SourceSection,
 } from "../adapter";
+import { verifyEmbedPage } from "../embeds";
 import {
   NoPlayableStreamError,
   SourceHttpClient,
@@ -380,6 +381,11 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     const $ = cheerio.load(html);
     const defaultIframe = $("#pembed iframe, .player-embed iframe").first().attr("src") ?? null;
     let unresolvedCandidates = 0;
+    const embedCandidates: Array<{
+      embedUrl: string;
+      quality: string;
+      server: string;
+    }> = [];
 
     if (mirrors.length > 0 && nonceAction && action) {
       onProgress?.("nonce");
@@ -390,6 +396,11 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
           onProgress?.("mirror-request");
           const embedUrl = await this.resolveMirror(mirror, nonce, action);
           unresolvedCandidates += 1;
+          embedCandidates.push({
+            embedUrl,
+            quality: mirror.quality,
+            server: mirror.server,
+          });
           onProgress?.("mirror-embed");
           const resolved = await this.resolveEmbedPage(embedUrl);
           onProgress?.("mirror-probe");
@@ -398,6 +409,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
             embedUrl,
             mediaUrl: resolved.mediaUrl,
             mediaType: resolved.mediaType,
+            playbackMode: "direct",
             quality: mirror.quality,
             server: resolved.server,
             headers: resolved.headers,
@@ -413,6 +425,11 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     if (defaultIframe) {
       try {
         unresolvedCandidates += 1;
+        embedCandidates.push({
+          embedUrl: defaultIframe,
+          quality: "default",
+          server: "default",
+        });
         onProgress?.("default-embed");
         const resolved = await this.resolveEmbedPage(defaultIframe);
         onProgress?.("default-probe");
@@ -421,6 +438,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
           embedUrl: defaultIframe,
           mediaUrl: resolved.mediaUrl,
           mediaType: resolved.mediaType,
+          playbackMode: "direct",
           quality: "default",
           server: resolved.server,
           headers: resolved.headers,
@@ -437,6 +455,23 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
         "Server player tidak dapat dihubungi; status episode dipertahankan",
         episodeUrl
       );
+    }
+
+    for (const candidate of embedCandidates) {
+      onProgress?.("memeriksa player embed Otakudesu");
+      if (await verifyEmbedPage(this.client, candidate.embedUrl, episodeUrl)) {
+        return {
+          embedUrl: candidate.embedUrl,
+          mediaUrl: "",
+          mediaType: "mp4",
+          playbackMode: "embed",
+          quality: candidate.quality,
+          server: candidate.server,
+          headers: {},
+          expiresAt: null,
+          bytesVerified: 0,
+        };
+      }
     }
 
     throw new NoPlayableStreamError("Tidak ada stream yang bisa diverifikasi", episodeUrl);

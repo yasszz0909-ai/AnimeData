@@ -25,8 +25,8 @@ jobs:
       WORKER_LEASE_MS: "900000"
       WORKER_MAX_ATTEMPTS: "8"
       WORKER_CONCURRENCY: "3"
-      MAX_DISCOVERY_PAGE: "240"
-      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz"
+      MAX_DISCOVERY_PAGE: "1000"
+      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

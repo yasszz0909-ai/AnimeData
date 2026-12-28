@@ -29,10 +29,10 @@ jobs:
       WORKER_LEASE_MS: "900000"
       WORKER_MAX_ATTEMPTS: "8"
       WORKER_CONCURRENCY: "3"
-      MAX_DISCOVERY_PAGE: "240"
-      # Fokus sementara: Otakudesu embed desustream dan Kuronime/Kuramanime
-      # diblokir dari IP runner. Kosongkan nilai ini untuk semua sumber.
-      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz"
+      MAX_DISCOVERY_PAGE: "1000"
+      # Kuronime kembali dapat diakses; Otakudesu memakai halaman embed saat
+      # URL video langsung tidak tersedia. Kuramanime masih diblokir.
+      WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -134,6 +134,96 @@ export const upsertDiscoveryBatch = mutation({
   },
 });
 
+const sitemapAnimeValidator = v.object({
+  sourceAnimeKey: v.string(),
+  sourceUrl: v.string(),
+  title: v.string(),
+  sourceStatus: sourceStatusValidator,
+});
+
+export const enqueueSitemapAnime = mutation({
+  args: {
+    token: v.string(),
+    sourceKey: v.string(),
+    items: v.array(sitemapAnimeValidator),
+  },
+  handler: async (ctx, args) => {
+    assertCollectorToken(args.token);
+
+    const now = Date.now();
+    let createdAnime = 0;
+    let createdSources = 0;
+    let createdDetails = 0;
+
+    for (const item of args.items) {
+      const cleanTitle = cleanText(item.title);
+      if (!cleanTitle) continue;
+
+      const sourceLink = await ctx.db
+        .query("animeSources")
+        .withIndex("by_sourceKey_sourceAnimeKey", (q) =>
+          q.eq("sourceKey", args.sourceKey).eq("sourceAnimeKey", item.sourceAnimeKey)
+        )
+        .unique();
+
+      let animeId: Id<"anime">;
+      if (sourceLink) {
+        animeId = sourceLink.animeId;
+        await ctx.db.patch(sourceLink._id, {
+          lastSeenAt: now,
+          updatedAt: now,
+        });
+      } else {
+        const found = await findOrCreateAnime(
+          ctx,
+          cleanTitle,
+          `${args.sourceKey}-${item.sourceAnimeKey}`
+        );
+        animeId = found.animeId;
+        if (found.created) createdAnime += 1;
+
+        // A sitemap only gives a placeholder title. Do not present the title
+        // publicly until the detail job fills real metadata and a poster.
+        await ctx.db.patch(animeId, {
+          sourceStatus: item.sourceStatus,
+          updatedAt: now,
+        });
+
+        await ctx.db.insert("animeSources", {
+          animeId,
+          sourceKey: args.sourceKey,
+          sourceAnimeKey: item.sourceAnimeKey,
+          pageUrl: item.sourceUrl,
+          sourceStatus: item.sourceStatus,
+          lastSeenAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        createdSources += 1;
+      }
+
+      const job = await ensureJob(ctx, {
+        sourceKey: args.sourceKey,
+        type: "detail",
+        dedupeKey: `detail:${args.sourceKey}:${item.sourceAnimeKey}`,
+        payload: {
+          sourceAnimeKey: item.sourceAnimeKey,
+          sourceUrl: item.sourceUrl,
+          fallbackStatus: item.sourceStatus,
+        },
+      });
+      if (job.created) createdDetails += 1;
+    }
+
+    return {
+      processed: args.items.length,
+      createdAnime,
+      createdSources,
+      createdDetails,
+    };
+  },
+});
+
 export const applyAnimeDetail = mutation({
   args: {
     token: v.string(),
@@ -308,6 +398,12 @@ export const applyAnimeDetail = mutation({
 
       const episodeDoc = await ctx.db.get(episodeId);
       if (episodeDoc && episodeDoc.status !== "VERIFIED") {
+        // Give every title a fair start: verify episode 1 for all titles
+        // before the queue moves on to later episodes. Without this, a single
+        // long series can consume the worker pool while new titles stay hidden.
+        const episodeNumber = Number.isFinite(episode.number)
+          ? Math.max(episode.number, 1)
+          : 1;
         const job = await ensureJob(ctx, {
           sourceKey: args.sourceKey,
           type: "verify",
@@ -318,6 +414,7 @@ export const applyAnimeDetail = mutation({
             episodeSourceId,
             sourceEpisodeUrl: episode.sourceUrl,
           },
+          nextRunAt: now + (episodeNumber - 1) * 30_000,
         });
         if (job.created) queuedVerifications += 1;
       }
