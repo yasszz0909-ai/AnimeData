@@ -163,6 +163,20 @@ export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_runs_started
     ON runs(started_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS repair_events (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    category TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    detail TEXT,
+    dedupe_key TEXT NOT NULL UNIQUE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_repair_events_created
+    ON repair_events(created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_repair_events_category
+    ON repair_events(category, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS sync_state (
     id TEXT PRIMARY KEY,
     source_key TEXT NOT NULL UNIQUE,

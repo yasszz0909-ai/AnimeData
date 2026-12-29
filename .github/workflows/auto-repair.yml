@@ -1,0 +1,102 @@
+name: AnimeData Auto Repair
+
+on:
+  schedule:
+    # Setiap 6 jam, setelah kesempatan worker kolektor mengisi antrean.
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Batas perubahan per kategori per run"
+        required: false
+        default: "50"
+      allow_destructive:
+        description: "Izinkan perbaikan destruktif (hapus duplikat/baris yatim)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: animedata-auto-repair
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  repair:
+    name: Health scan + auto repair
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      REPAIR_LIMIT: ${{ inputs.limit || '50' }}
+      WORKER_MAX_ATTEMPTS: "8"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Validate secrets
+        run: |
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name kosong atau belum dibuat"
+              exit 1
+            fi
+          done
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Health scan (read-only)
+        run: npx tsx scripts/health-scan.ts
+
+      - name: Auto repair (safe)
+        run: |
+          if [ "${{ inputs.allow_destructive }}" = "true" ]; then
+            npx tsx scripts/auto-repair.ts --apply --allow-destructive
+          else
+            npx tsx scripts/auto-repair.ts --apply
+          fi
+
+      - name: Upload repair artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: animedata-auto-repair
+          path: |
+            .health/health-scan.json
+            .health/health-scan-summary.md
+            .health/auto-repair.json
+            .health/auto-repair-summary.md
+          if-no-files-found: ignore
+
+      - name: Open issue for critical anomalies
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f .health/health-scan.json ]; then
+            echo "Laporan health scan tidak ada, lewati issue."
+            exit 0
+          fi
+          critical="$(node -e "const r=require('./.health/health-scan.json'); console.log(r.findings.filter(f=>f.count>0 && f.severity==='critical').length)")"
+          if [ "$critical" = "0" ]; then
+            echo "Tidak ada anomali kritis."
+            exit 0
+          fi
+          body="$(cat .health/health-scan-summary.md)"
+          existing="$(gh issue list --state open --limit 1 --search 'in:title AnimeData critical anomaly' --json number --jq '.[0].number' 2>/dev/null || true)"
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "AnimeData critical anomaly" --body "$body"
+          fi
