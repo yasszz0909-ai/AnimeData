@@ -7,4 +7,5 @@ node_modules/
 convex/_generated/
 dist/
 coverage/
+.health/
 *.log

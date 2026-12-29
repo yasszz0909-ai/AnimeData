@@ -9,6 +9,7 @@
     "test": "node --import tsx --test tests",
     "worker": "tsx src/worker.ts",
     "status": "tsx scripts/cloud-status.ts",
+    "health": "tsx scripts/health-check-playback.ts",
     "smoke:discover": "tsx scripts/smoke-otakudesu.ts",
     "smoke:play": "tsx scripts/smoke-otakudesu-play.ts"
   },
