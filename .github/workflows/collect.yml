@@ -25,8 +25,10 @@ jobs:
         shard: [1, 2, 3]
     timeout-minutes: 360
     env:
-      # Cloud deployment URL is not a secret. The collector token stays a secret.
-      CONVEX_URL: https://dusty-cobra-153.convex.cloud
+      # Database utama sudah pindah ke Turso Cloud.
+      ANIMEHUB_DATABASE: turso
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
       WORKER_MAX_JOBS: "3000"
       WORKER_MAX_RUNTIME_MS: "19800000"

@@ -1,13 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { ConvexHttpClient } from "convex/browser";
-import { anyApi } from "convex/server";
-
 import type { AnimeSourceAdapter, SourceSection } from "./lib/animehub/adapter";
+import type { ClaimedJob } from "./lib/animehub/turso/backend";
 import type { SourceStatus } from "./lib/animehub/types";
+import { createWorkerStore } from "./lib/animehub/worker-store";
 import { createAdapter, SUPPORTED_SOURCE_KEYS } from "./sources";
-
-const api = anyApi as any;
 const MAX_ATTEMPTS = Number(process.env.WORKER_MAX_ATTEMPTS ?? 8);
 const MAX_JOBS = Number(process.env.WORKER_MAX_JOBS ?? 400);
 const MAX_RUNTIME_MS = Number(process.env.WORKER_MAX_RUNTIME_MS ?? 5.5 * 60 * 60 * 1000);
@@ -39,9 +36,18 @@ function requireEnv(name: string): string {
   return value;
 }
 
-const convexUrl = requireEnv("CONVEX_URL");
+const rawDatabaseMode =
+  process.env.ANIMEHUB_DATABASE?.trim().toLowerCase() || "convex";
+if (rawDatabaseMode !== "convex" && rawDatabaseMode !== "turso") {
+  throw new Error(`ANIMEHUB_DATABASE tidak dikenal: ${rawDatabaseMode}`);
+}
+const databaseMode: "convex" | "turso" = rawDatabaseMode;
 const collectorToken = requireEnv("COLLECTOR_TOKEN");
-const client = new ConvexHttpClient(convexUrl);
+const store = createWorkerStore({
+  mode: databaseMode,
+  collectorToken,
+  convexUrl: databaseMode === "convex" ? requireEnv("CONVEX_URL") : undefined,
+});
 const workerId = `gha-${process.env.GITHUB_RUN_ID ?? "local"}-${randomUUID()}`;
 const startedAt = Date.now();
 const adapters = new Map<string, AnimeSourceAdapter>();
@@ -52,14 +58,6 @@ function getAdapter(sourceKey: string): AnimeSourceAdapter | null {
   const adapter = createAdapter(sourceKey);
   if (adapter) adapters.set(sourceKey, adapter);
   return adapter;
-}
-
-interface ClaimedJob {
-  id: string;
-  type: "discover" | "detail" | "verify";
-  sourceKey: string;
-  payload: Record<string, unknown>;
-  attempts: number;
 }
 
 interface VerifyPayload {
@@ -80,8 +78,7 @@ async function seedInitialJobs() {
   for (const sourceKey of SUPPORTED_SOURCE_KEYS) {
     if (!isSourceAllowed(sourceKey)) continue;
     for (const section of ["ongoing", "completed"] as SourceSection[]) {
-      await client.mutation(api.collector.enqueueJob, {
-        token: collectorToken,
+      await store.enqueueJob({
         sourceKey,
         type: "discover",
         dedupeKey: `discover:${sourceKey}:${section}:1`,
@@ -93,14 +90,10 @@ async function seedInitialJobs() {
   // Failed verification jobs are retryable when a host or an episode page is
   // temporarily unavailable. Requeue only after a cooldown, and only for
   // sources that this worker is allowed to access.
-  const requeued = await client.mutation(
-    api.collector.requeueFailedVerifications,
-    {
-      token: collectorToken,
-      olderThanMs: 6 * 60 * 60 * 1000,
-      sourceKeys: SUPPORTED_SOURCE_KEYS.filter(isSourceAllowed),
-    }
-  );
+  const requeued = await store.requeueFailedVerifications({
+    olderThanMs: 6 * 60 * 60 * 1000,
+    sourceKeys: SUPPORTED_SOURCE_KEYS.filter(isSourceAllowed),
+  });
   if (requeued?.requeued) {
     console.log(`Requeue ${requeued.requeued} verifikasi yang sebelumnya gagal`);
   }
@@ -114,8 +107,7 @@ async function enqueueNextPage(
   const nextPage = currentPage + 1;
   if (nextPage > MAX_DISCOVERY_PAGE) return;
 
-  await client.mutation(api.collector.enqueueJob, {
-    token: collectorToken,
+  await store.enqueueJob({
     sourceKey,
     type: "discover",
     dedupeKey: `discover:${sourceKey}:${section}:${nextPage}`,
@@ -141,8 +133,7 @@ async function processDiscover(job: ClaimedJob) {
   if (!adapter) throw new Error(`Sumber belum didukung: ${job.sourceKey}`);
 
   const page = await adapter.discoverPage(payload.section, pageNumber);
-  await client.mutation(api.ingest.upsertDiscoveryBatch, {
-    token: collectorToken,
+  await store.upsertDiscoveryBatch({
     sourceKey: job.sourceKey,
     items: page.items.map((item) => ({
       sourceAnimeKey: item.sourceId,
@@ -194,8 +185,7 @@ async function processDetail(job: ClaimedJob) {
     };
   }
 
-  const result = await client.mutation(api.ingest.applyAnimeDetail, {
-    token: collectorToken,
+  const result = await store.applyAnimeDetail({
     sourceKey: job.sourceKey,
     sourceAnimeKey: detail.sourceId,
     sourceUrl: detail.sourceUrl,
@@ -228,6 +218,9 @@ async function processVerify(job: ClaimedJob) {
   if (!payload.sourceEpisodeUrl) {
     throw new Error("Payload verifikasi tidak memiliki sourceEpisodeUrl");
   }
+  if (!payload.animeId || !payload.episodeId) {
+    throw new Error("Payload verifikasi tidak memiliki animeId atau episodeId");
+  }
 
   const adapter = getAdapter(job.sourceKey);
   if (!adapter) throw new Error(`Sumber belum didukung: ${job.sourceKey}`);
@@ -237,8 +230,7 @@ async function processVerify(job: ClaimedJob) {
     (stage) => console.log(`[verify] ${stage}`)
   );
   if (resolution.playbackMode === "embed") {
-    return await client.mutation(api.ingest.saveEmbedStream, {
-      token: collectorToken,
+    return await store.saveEmbedStream({
       animeId: payload.animeId,
       episodeId: payload.episodeId,
       sourceKey: job.sourceKey,
@@ -252,8 +244,7 @@ async function processVerify(job: ClaimedJob) {
     ? Date.parse(resolution.expiresAt)
     : Date.now() + 45 * 60 * 1000;
 
-  return await client.mutation(api.ingest.saveStream, {
-    token: collectorToken,
+  return await store.saveStream({
     animeId: payload.animeId,
     episodeId: payload.episodeId,
     sourceKey: job.sourceKey,
@@ -275,8 +266,7 @@ async function completeJob(
 ) {
   const nextRunAt =
     status === "QUEUED" ? Date.now() + retryDelayMs(job.attempts) : undefined;
-  await client.mutation(api.collector.completeJob, {
-    token: collectorToken,
+  await store.completeJob({
     jobId: job.id,
     status,
     nextRunAt,
@@ -288,8 +278,7 @@ async function markVerificationFailure(job: ClaimedJob, error: string) {
   const payload = job.payload as Partial<VerifyPayload>;
   if (!payload.episodeId) return;
 
-  await client.mutation(api.ingest.markVerificationFailure, {
-    token: collectorToken,
+  await store.markVerificationFailure({
     episodeId: payload.episodeId,
     error,
     nextVerificationAt: Date.now() + retryDelayMs(job.attempts),
@@ -319,13 +308,12 @@ async function main() {
       processed + failed < MAX_JOBS &&
       Date.now() - startedAt < MAX_RUNTIME_MS
     ) {
-      const jobs = (await client.mutation(api.collector.claimJobs, {
-        token: collectorToken,
+      const jobs = await store.claimJobs({
         workerId: slotWorkerId,
         limit: 1,
         leaseMs: LEASE_MS,
         sourceKeys: SOURCE_ALLOWLIST.size ? [...SOURCE_ALLOWLIST] : undefined,
-      })) as ClaimedJob[];
+      });
 
       if (jobs.length === 0) {
         if (Date.now() - lastActivityAt > IDLE_WAIT_MS) break;

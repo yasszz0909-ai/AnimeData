@@ -14,6 +14,7 @@
     "smoke:play": "tsx scripts/smoke-otakudesu-play.ts"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "cheerio": "^1.2.0",
     "convex": "^1.52.0"
   },

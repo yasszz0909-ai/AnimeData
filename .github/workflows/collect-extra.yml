@@ -21,7 +21,9 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     timeout-minutes: 360
     env:
-      CONVEX_URL: https://dusty-cobra-153.convex.cloud
+      ANIMEHUB_DATABASE: turso
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
       COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
       WORKER_MAX_JOBS: "3000"
       WORKER_MAX_RUNTIME_MS: "19800000"
