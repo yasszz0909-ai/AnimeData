@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { createContext, runInContext } from "node:vm";
+
 import * as cheerio from "cheerio";
 
 import { KURAMANIME_BASE_URL, STREAM_URL_TTL_MS } from "../config";
@@ -52,6 +55,172 @@ const supportedServers = new Set([
   "vidguard",
 ]);
 
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const TOKEN_CACHE_MS = 6 * 60 * 60 * 1000;
+const TOKEN_SCRIPT_PATH = "/storage/leviathan.js";
+
+type ScanState = "code" | "single" | "double" | "template" | "line" | "block";
+
+/** Walk JavaScript code while skipping strings and comments. Regex literals are
+ * not parsed; the generated player script only uses simple literals. */
+function scanCodeChars(
+  source: string,
+  start: number,
+  onCodeChar: (char: string, index: number) => boolean | void
+): void {
+  let state: ScanState = "code";
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index];
+    const next = source[index + 1];
+    if (state === "line") {
+      if (char === "\n") state = "code";
+      continue;
+    }
+    if (state === "block") {
+      if (char === "*" && next === "/") {
+        state = "code";
+        index += 1;
+      }
+      continue;
+    }
+    if (state === "single" || state === "double" || state === "template") {
+      if (char === "\\") {
+        index += 1;
+        continue;
+      }
+      if (char === "'" && state === "single") state = "code";
+      else if (char === '"' && state === "double") state = "code";
+      else if (char === "`" && state === "template") state = "code";
+      continue;
+    }
+    if (char === "/" && next === "/") {
+      state = "line";
+      index += 1;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      state = "block";
+      index += 1;
+      continue;
+    }
+    if (char === "'") {
+      state = "single";
+      continue;
+    }
+    if (char === '"') {
+      state = "double";
+      continue;
+    }
+    if (char === "`") {
+      state = "template";
+      continue;
+    }
+    if (onCodeChar(char, index) === false) return;
+  }
+}
+
+function balancedEnd(source: string, start: number): number {
+  let depth = 0;
+  let end = -1;
+  scanCodeChars(source, start, (char, index) => {
+    if (char === "{" || char === "(" || char === "[") depth += 1;
+    else if (char === "}" || char === ")" || char === "]") {
+      depth -= 1;
+      if (depth === 0 && index > start) {
+        end = index;
+        return false;
+      }
+    }
+    return true;
+  });
+  return end;
+}
+
+function unclosedDelimiters(source: string): string[] {
+  const stack: string[] = [];
+  scanCodeChars(source, 0, (char) => {
+    if (char === "(") stack.push(")");
+    else if (char === "[") stack.push("]");
+    else if (char === "{") stack.push("}");
+    else if (char === ")" || char === "]" || char === "}") {
+      if (stack[stack.length - 1] === char) stack.pop();
+    }
+  });
+  return stack;
+}
+
+function topLevelComma(source: string, start: number): number {
+  let depth = 0;
+  let comma = -1;
+  scanCodeChars(source, start, (char, index) => {
+    if (char === "{" || char === "(" || char === "[") depth += 1;
+    else if (char === "}" || char === ")" || char === "]") depth -= 1;
+    else if (char === "," && depth === 0) {
+      comma = index;
+      return false;
+    }
+    return true;
+  });
+  return comma;
+}
+
+function extractFunctionDeclaration(source: string, name: string): string | null {
+  const match = source.match(new RegExp(`function\\s+${name}\\s*\\(`));
+  if (!match || match.index === undefined) return null;
+  const open = source.indexOf("{", match.index);
+  if (open < 0) return null;
+  const end = balancedEnd(source, open);
+  return end < 0 ? null : source.slice(match.index, end + 1);
+}
+
+/**
+ * Kuramanime rotates a static authorization token inside leviathan.js. The
+ * token expression is evaluated from decoder functions that are declared in
+ * the same IIFE, so run the prefix with the open call completed first.
+ */
+function extractAuthorizationToken(source: string): string {
+  const tokenStart = source.indexOf("(function(){const _0x951099");
+  if (tokenStart < 0) throw new Error("Struktur token Kuramanime berubah");
+  const prefix = source.slice(0, tokenStart);
+  const closers = unclosedDelimiters(prefix).reverse().join("");
+  const context = createContext({ console });
+  runInContext(`${prefix}0${closers};`, context, { timeout: 5000 });
+
+  const declaration = source.indexOf("const _0x951099", tokenStart);
+  if (declaration < 0) throw new Error("Objek token Kuramanime tidak ditemukan");
+  const objectStart = source.indexOf("{", declaration);
+  if (objectStart < 0) throw new Error("Objek token Kuramanime tidak ditemukan");
+  const objectEnd = balancedEnd(source, objectStart);
+  if (objectEnd < 0) throw new Error("Objek token Kuramanime tidak lengkap");
+
+  const objectSource = source.slice(objectStart, objectEnd + 1);
+  const keyMatch = objectSource.match(/(?:['"]bedql['"]|bedql)\s*:/);
+  if (!keyMatch || keyMatch.index === undefined) throw new Error("Token Kuramanime tidak ditemukan");
+  const valueStart = objectSource.indexOf(":", keyMatch.index) + 1;
+  const valueEnd = topLevelComma(objectSource, valueStart);
+  const expression = objectSource.slice(valueStart, valueEnd < 0 ? objectSource.length : valueEnd).trim();
+  if (!expression) throw new Error("Token Kuramanime kosong");
+
+  const names = Array.from(new Set(expression.match(/_0x[0-9a-f]+/g) ?? []));
+  const declarations = names
+    .map((name) => extractFunctionDeclaration(source, name))
+    .filter((declarationSource): declarationSource is string => Boolean(declarationSource));
+  const token = runInContext(`${declarations.join("\n")}\n(${expression})`, context, { timeout: 5000 });
+  if (typeof token !== "string" || token.length < 16) throw new Error("Token Kuramanime tidak valid");
+  return token;
+}
+
+function checkEpisodeUrl(episodeUrl: string): string | null {
+  try {
+    const match = new URL(episodeUrl).pathname.match(/\/anime\/(\d+)\/.*?\/episode\/(\d+(?:\.\d+)?)(?:\/|$)/);
+    if (!match) return null;
+    return `${KURAMANIME_BASE_URL}/anime/${match[1]}/episode/${match[2]}/check-episode`;
+  } catch {
+    return null;
+  }
+}
+
 function infoValue($: cheerio.CheerioAPI, label: string): string {
   const target = `${label}:`;
   const spans = $(".anime__details__widget span");
@@ -70,9 +239,24 @@ function extractBackgroundUrl(value: string): string | null {
   return match?.[2] ?? null;
 }
 
+function redactUrls(message: string): string {
+  return message.replace(/https?:\/\/[^\s"'<>]+/gi, (value) => {
+    try {
+      const url = new URL(value);
+      url.search = "";
+      url.hash = "";
+      return url.toString();
+    } catch {
+      return "[url]";
+    }
+  });
+}
+
 export class KuramanimeAdapter implements AnimeSourceAdapter {
   source = "kuramanime";
   private readonly client = new SourceHttpClient();
+  private visitorId: string | null = null;
+  private authorizationToken: { scriptUrl: string; value: string; expiresAt: number } | null = null;
 
   async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
     const url = `${KURAMANIME_BASE_URL}/anime?page=${page}`;
@@ -131,29 +315,77 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
     if (!title) throw new SourceRequestError("Judul anime Kuramanime tidak ditemukan", sourceUrl);
 
     const episodes: SourceEpisodeListItem[] = [];
-    const episodeListHtml = $("#episodeLists").attr("data-content") ?? "";
-    const $episodes = cheerio.load(episodeListHtml);
-    $episodes("a[href*='/episode/']").each((_, element) => {
-      const anchor = $episodes(element);
-      const link = anchor.attr("href");
-      if (!link) return;
-      const match = link.match(/\/episode\/(\d+(?:\.\d+)?)/);
-      if (!match) return;
-      const number = Number(match[1]);
-      if (!Number.isFinite(number) || number < 1) return;
-      if (episodes.some((episode) => episode.number === number)) return;
-      const titleText = cleanText(anchor.text()) || `Episode ${number}`;
-      episodes.push({
-        // Episode numbers are local to an anime. Include the anime slug so
-        // "1", "2", ... cannot overwrite another title's episode sources.
-        sourceId: `${slug}::${match[1]}`,
-        sourceUrl: absoluteUrl(link, KURAMANIME_BASE_URL) ?? link,
-        title: titleText,
-        number,
-        kind: parseEpisodeKind(titleText),
-        airedAt: null,
+    const seenNumbers = new Set<number>();
+    const seenPages = new Set<number>([1]);
+
+    const addPageEpisodes = (html: string): string[] => {
+      if (!html) return [];
+      const $episodes = cheerio.load(html);
+      $episodes("a[href*='/episode/']").each((_, element) => {
+        const anchor = $episodes(element);
+        // "Pilihan Cepat" adds first/last episode shortcuts with the secondary
+        // button style. They are not the current page's episode list.
+        if ((anchor.attr("class") ?? "").includes("btn-secondary")) return;
+        const link = anchor.attr("href");
+        if (!link) return;
+        const match = link.match(/\/episode\/(\d+(?:\.\d+)?)/);
+        if (!match) return;
+        const number = Number(match[1]);
+        if (!Number.isFinite(number) || number < 1) return;
+        if (seenNumbers.has(number)) return;
+        seenNumbers.add(number);
+        const titleText = cleanText(anchor.text()) || `Episode ${number}`;
+        episodes.push({
+          // Episode numbers are local to an anime. Include the anime slug so
+          // "1", "2", ... cannot overwrite another title's episode sources.
+          sourceId: `${slug}::${match[1]}`,
+          sourceUrl: absoluteUrl(link, KURAMANIME_BASE_URL) ?? link,
+          title: titleText,
+          number,
+          kind: parseEpisodeKind(titleText),
+          airedAt: null,
+        });
       });
-    });
+
+      const pageHrefs = $episodes(".page__link__episode")
+        .map((_, element) => $episodes(element).attr("href") ?? "")
+        .get()
+        .filter(Boolean);
+      const nextHref = $episodes("a[rel='next']").first().attr("href");
+      if (nextHref) pageHrefs.push(nextHref);
+      return pageHrefs;
+    };
+
+    let page$ = $;
+    let pageNumber = 1;
+    for (let fetched = 0; fetched < 500; fetched += 1) {
+      const content = page$("#episodeLists").attr("data-content") ?? "";
+      const contentPageHrefs = addPageEpisodes(content);
+      if (!content) addPageEpisodes(page$("#episodeLists").html() ?? "");
+
+      // An empty page marks the real end of the list. Do not keep following
+      // stale pagination links beyond it.
+      if (pageNumber > 1 && !content && page$("#episodeLists a[href*='/episode/']").length === 0) break;
+
+      const pages = contentPageHrefs
+        .map((href) => {
+          try {
+            const next = Number(new URL(href, sourceUrl).searchParams.get("page"));
+            return Number.isFinite(next) && next > pageNumber ? next : null;
+          } catch {
+            return null;
+          }
+        })
+        .filter((value): value is number => value !== null);
+
+      if (pages.length === 0) break;
+      const nextPage = Math.min(...pages);
+      if (!Number.isFinite(nextPage) || nextPage <= pageNumber || seenPages.has(nextPage)) break;
+      seenPages.add(nextPage);
+      pageNumber = nextPage;
+      const nextHtml = await this.client.requestText(`${sourceUrl}?page=${pageNumber}`);
+      page$ = cheerio.load(nextHtml);
+    }
     episodes.sort((a, b) => a.number - b.number);
 
     const totalEpisodes =
@@ -184,7 +416,7 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
       genres: Array.from(
         new Set(
           $(".anime__details__widget a[href*='/properties/genre/']")
-            .map((_, element) => cleanText($(element).text()))
+            .map((_, element) => cleanText($(element).text()).replace(/[,;]+$/g, ""))
             .get()
             .filter(Boolean)
         )
@@ -193,10 +425,51 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
     };
   }
 
+  private ensureVisitorId(): void {
+    if (!this.visitorId) this.visitorId = `${randomUUID()}-${Date.now()}`;
+    this.client.setCookie("kuramanime_vsid", this.visitorId);
+  }
+
+  private async loadAuthorizationToken(scriptUrl: string): Promise<string> {
+    if (
+      this.authorizationToken &&
+      this.authorizationToken.scriptUrl === scriptUrl &&
+      this.authorizationToken.expiresAt > Date.now()
+    ) {
+      return this.authorizationToken.value;
+    }
+    const script = await this.client.requestSessionText(scriptUrl);
+    let token: string;
+    try {
+      token = extractAuthorizationToken(script);
+    } catch (error) {
+      throw new SourceRequestError(
+        error instanceof Error ? error.message : "Token player Kuramanime tidak dapat dibaca",
+        scriptUrl
+      );
+    }
+    this.authorizationToken = {
+      scriptUrl,
+      value: token,
+      expiresAt: Date.now() + TOKEN_CACHE_MS,
+    };
+    return token;
+  }
+
+  private wrapStreamError(error: unknown, context: string, episodeUrl: string): SourceRequestError {
+    const message = redactUrls(error instanceof Error ? error.message : "stream tidak dapat diverifikasi");
+    return new SourceRequestError(
+      `${context}: ${message}`,
+      episodeUrl,
+      error instanceof SourceRequestError ? error.status : null
+    );
+  }
+
   async resolveEpisodeStream(
     episodeUrl: string,
     onProgress?: (stage: string) => void
   ): Promise<SourceEpisodeResolution> {
+    this.ensureVisitorId();
     onProgress?.("membaca halaman episode Kuramanime");
     const html = await this.client.requestSessionText(episodeUrl);
     const $ = cheerio.load(html);
@@ -236,24 +509,39 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
       throw new SourceRequestError("Konfigurasi token player Kuramanime tidak lengkap", assetsUrl);
     }
 
+    const tokenScriptPath =
+      $("#tokenAuthJs").attr("value") ||
+      $("script[src*='leviathan']").attr("src") ||
+      TOKEN_SCRIPT_PATH;
+    const tokenScriptUrl =
+      absoluteUrl(tokenScriptPath, KURAMANIME_BASE_URL) ??
+      `${KURAMANIME_BASE_URL}${TOKEN_SCRIPT_PATH}`;
+    onProgress?.("membaca token player Kuramanime");
+    const authorizationToken = await this.loadAuthorizationToken(tokenScriptUrl);
+    const checkUrl = checkEpisodeUrl(episodeUrl);
+
     let lastError: unknown;
+    let tokenMayBeStale = false;
     for (const server of servers) {
       try {
         onProgress?.(`meminta token server ${server.value}`);
-        const headers = {
+        const headers: Record<string, string> = {
           "x-csrf-token": csrfToken,
           "x-fuck-id": tokenId,
-          "x-request-id": Math.random().toString(36).slice(2, 10),
+          "x-request-id": Math.random().toString(36).slice(2, 8),
           "x-request-index": "0",
           "x-requested-with": "XMLHttpRequest",
           referer: episodeUrl,
         };
         const tokenResponse = await this.client.requestSessionText(
-          `${KURAMANIME_BASE_URL}/${authPath}`,
+          `${KURAMANIME_BASE_URL}/${authPath.replace(/^\/+/, "")}`,
           { headers }
         );
         const rawToken = tokenResponse.trim().replace(/^"|"$/g, "");
-        if (!rawToken) continue;
+        if (!rawToken) {
+          lastError = new NoPlayableStreamError(`Kuramanime ${server.value}: token halaman kosong`, episodeUrl);
+          continue;
+        }
         let hash = rawToken;
         try {
           const parsed = JSON.parse(rawToken) as { token?: unknown };
@@ -262,70 +550,118 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
           // keep the raw token when the endpoint returns a plain string
         }
 
+        if (checkUrl) {
+          onProgress?.(`menandai episode untuk server ${server.value}`);
+          const checked = await this.client.requestSessionText(checkUrl, { headers });
+          if (checked.trim().replace(/^"|"$/g, "") !== "1") {
+            lastError = new NoPlayableStreamError(
+              `Kuramanime ${server.value}: episode belum ditandai siap`,
+              episodeUrl
+            );
+            continue;
+          }
+        }
+
         const playerUrl = new URL(episodeUrl);
         playerUrl.searchParams.set(tokenParam, hash);
         playerUrl.searchParams.set(serverParam, server.value);
+        playerUrl.searchParams.set("page", "1");
         onProgress?.(`membaca player ${server.value}`);
         const playerHtml = await this.client.requestSessionText(playerUrl.toString(), {
-          headers: { referer: episodeUrl, "x-requested-with": "XMLHttpRequest" },
+          method: "POST",
+          headers: {
+            "x-csrf-token": csrfToken,
+            "x-requested-with": "XMLHttpRequest",
+            accept: "text/html, */*; q=0.01",
+            "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+          },
+          body: new URLSearchParams({ authorization: authorizationToken }).toString(),
         });
         const $player = cheerio.load(playerHtml);
-        const sources = $player("video#player > source, video#player source")
+        const seenSources = new Set<string>();
+        const sources = $player("video#player source")
           .map((_, element) => ({
             src: $player(element).attr("src") ?? "",
             size: $player(element).attr("size") ?? "",
           }))
           .get()
-          .filter((source) => source.src);
+          .filter((source) => {
+            if (!source.src || seenSources.has(source.src)) return false;
+            seenSources.add(source.src);
+            return true;
+          });
+        const directSrc = $player("video#player").attr("src");
+        if (directSrc && !seenSources.has(directSrc)) {
+          seenSources.add(directSrc);
+          sources.push({ src: directSrc, size: $player("video#player").attr("size") ?? "" });
+        }
         sources.sort((a, b) => qualityRank(b.size) - qualityRank(a.size));
+
+        const iframe = $player("div.video-content iframe").first().attr("src") ?? "";
+        if (sources.length === 0 && !iframe) {
+          tokenMayBeStale = true;
+          lastError = new NoPlayableStreamError(`Kuramanime ${server.value}: player kosong`, episodeUrl);
+          continue;
+        }
 
         for (const source of sources) {
           const mediaUrl = absoluteUrl(source.src, playerUrl.toString());
           if (!mediaUrl) continue;
-          const probe = await probeMediaStream(mediaUrl, {
-            referer: episodeUrl,
-            "user-agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-          });
-          return {
-            embedUrl: playerUrl.toString(),
-            mediaUrl,
-            mediaType: /\.m3u8(?:[?#]|$)/i.test(mediaUrl) ? "hls" : "mp4",
-            quality: source.size ? `${source.size.replace(/p$/i, "")}p` : "default",
-            server: server.value,
-            headers: {
+          try {
+            const probe = await probeMediaStream(mediaUrl, {
               referer: episodeUrl,
-              "user-agent":
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-            },
-            expiresAt: new Date(Date.now() + STREAM_URL_TTL_MS).toISOString(),
-            bytesVerified: probe.bytesVerified,
-          };
-        }
-
-        const iframe = $player("div.video-content iframe").first().attr("src");
-        if (iframe) {
-          const embedUrl = absoluteUrl(iframe, playerUrl.toString());
-          if (embedUrl) {
-            const media = await resolveEmbedMedia(this.client, embedUrl, episodeUrl);
-            const probe = await probeMediaStream(media.mediaUrl, media.headers);
+              "user-agent": BROWSER_USER_AGENT,
+            });
             return {
-              embedUrl,
-              mediaUrl: media.mediaUrl,
-              mediaType: media.mediaType,
-              quality: "default",
-              server: media.server,
-              headers: media.headers,
+              embedUrl: playerUrl.toString(),
+              mediaUrl,
+              mediaType: /\.m3u8(?:[?#]|$)/i.test(mediaUrl) ? "hls" : "mp4",
+              quality: source.size ? `${source.size.replace(/p$/i, "")}p` : "default",
+              server: server.value,
+              headers: { referer: episodeUrl, "user-agent": BROWSER_USER_AGENT },
               expiresAt: new Date(Date.now() + STREAM_URL_TTL_MS).toISOString(),
               bytesVerified: probe.bytesVerified,
             };
+          } catch (error) {
+            lastError = this.wrapStreamError(
+              error,
+              `Kuramanime ${server.value} (${new URL(mediaUrl).host})`,
+              episodeUrl
+            );
+          }
+        }
+
+        if (iframe) {
+          const embedUrl = absoluteUrl(iframe, playerUrl.toString());
+          if (embedUrl) {
+            try {
+              const media = await resolveEmbedMedia(this.client, embedUrl, episodeUrl);
+              const probe = await probeMediaStream(media.mediaUrl, media.headers);
+              return {
+                embedUrl,
+                mediaUrl: media.mediaUrl,
+                mediaType: media.mediaType,
+                quality: "default",
+                server: media.server,
+                headers: media.headers,
+                expiresAt: new Date(Date.now() + STREAM_URL_TTL_MS).toISOString(),
+                bytesVerified: probe.bytesVerified,
+              };
+            } catch (error) {
+              lastError = this.wrapStreamError(
+                error,
+                `Kuramanime ${server.value} (${new URL(embedUrl).host})`,
+                episodeUrl
+              );
+            }
           }
         }
       } catch (error) {
-        lastError = error;
+        lastError = this.wrapStreamError(error, `Kuramanime ${server.value}`, episodeUrl);
       }
     }
 
+    if (tokenMayBeStale) this.authorizationToken = null;
     throw lastError instanceof Error
       ? lastError
       : new NoPlayableStreamError("Tidak ada stream Kuramanime yang bisa diverifikasi", episodeUrl);

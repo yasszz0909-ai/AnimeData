@@ -37,6 +37,21 @@ function absoluteUrl(value: string | null | undefined, base: string): string | n
   }
 }
 
+/** Samehadaku's player markup still points at a retired API host. The same
+ * path and token on the main host redirects to the live player. */
+function normalizePlayerHost(value: string): string {
+  try {
+    const url = new URL(value);
+    if (url.hostname === "api.streamapi.info") {
+      url.hostname = "streamapi.info";
+      return url.toString();
+    }
+  } catch {
+    // Leave malformed URLs unchanged so the caller can report them.
+  }
+  return value;
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -212,9 +227,22 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
 
     const pushEmbed = (embedUrl: string | undefined, server = "samehadaku"): void => {
       const absolute = absoluteUrl(embedUrl, SAMEHADAKU_BASE_URL);
-      if (!absolute || seen.has(absolute)) return;
-      seen.add(absolute);
-      embeds.push({ embedUrl: absolute, server });
+      if (!absolute) return;
+      const normalizedUrl = normalizePlayerHost(absolute);
+      if (normalizedUrl !== absolute) {
+        let originalHost = "player";
+        let normalizedHost = "player";
+        try {
+          originalHost = new URL(absolute).host;
+          normalizedHost = new URL(normalizedUrl).host;
+        } catch {
+          // Keep the fallback labels for malformed URLs.
+        }
+        onProgress?.(`host player ${originalHost} dinormalisasi ke ${normalizedHost}`);
+      }
+      if (seen.has(normalizedUrl)) return;
+      seen.add(normalizedUrl);
+      embeds.push({ embedUrl: normalizedUrl, server });
     };
 
     $("select.mirror option, select[name='server'] option, select#mirror option").each((_, element) => {
@@ -289,7 +317,7 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
     mediaType: "mp4" | "hls";
     headers: Record<string, string>;
   }> {
-    const media = await resolveEmbedMedia(this.client, embedUrl, `${SAMEHADAKU_BASE_URL}/`);
+    const media = await resolveEmbedMedia(this.client, normalizePlayerHost(embedUrl), `${SAMEHADAKU_BASE_URL}/`);
     return {
       mediaUrl: media.mediaUrl,
       mediaType: media.mediaType,

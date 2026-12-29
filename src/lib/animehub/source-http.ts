@@ -44,6 +44,11 @@ export class SourceHttpClient {
     this.minDelayMs = minDelayMs;
   }
 
+  /** Seed a session cookie the source expects before its first request. */
+  setCookie(name: string, value: string): void {
+    this.cookies.set(name, value);
+  }
+
   private addCookies(response: Response): void {
     const headers = response.headers as unknown as { getSetCookie?: () => string[] };
     for (const cookie of headers.getSetCookie?.() ?? []) {
