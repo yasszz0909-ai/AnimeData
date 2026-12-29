@@ -5,8 +5,6 @@ on:
   push:
     branches:
       - main
-  schedule:
-    - cron: "3,18,33,48 * * * *"
 
 concurrency:
   group: animehub-collector-burst
@@ -19,6 +17,8 @@ jobs:
   collect:
     name: Collect and verify anime (burst ${{ matrix.shard }})
     runs-on: ubuntu-latest
+    # Sementara hanya manual selama migrasi Turso; push tetap membatalkan run lama.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     timeout-minutes: 360
     strategy:
       fail-fast: false

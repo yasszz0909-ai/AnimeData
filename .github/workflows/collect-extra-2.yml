@@ -5,8 +5,6 @@ on:
   push:
     branches:
       - main
-  schedule:
-    - cron: "3,18,33,48 * * * *"
 
 concurrency:
   group: animehub-collector-extra-2
@@ -19,6 +17,8 @@ jobs:
   collect:
     name: Collect and verify anime (extra 2)
     runs-on: ubuntu-latest
+    # Sementara hanya manual selama migrasi Turso; push tetap membatalkan run lama.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     timeout-minutes: 360
     env:
       CONVEX_URL: https://dusty-cobra-153.convex.cloud

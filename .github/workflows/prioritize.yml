@@ -17,6 +17,8 @@ jobs:
   prioritize:
     name: Prioritize first episodes
     runs-on: ubuntu-latest
+    # Sementara hanya manual selama migrasi Turso; push tetap membatalkan run lama.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     timeout-minutes: 50
     env:
       CONVEX_URL: https://dusty-cobra-153.convex.cloud

@@ -5,8 +5,6 @@ on:
   push:
     branches:
       - main
-  schedule:
-    - cron: "*/15 * * * *"
 
 concurrency:
   group: animehub-collector
@@ -19,6 +17,8 @@ jobs:
   collect:
     name: Collect and verify anime
     runs-on: ubuntu-latest
+    # Sementara hanya manual selama migrasi Turso; push tetap membatalkan run lama.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
