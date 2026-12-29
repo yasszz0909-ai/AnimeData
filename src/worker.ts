@@ -37,17 +37,14 @@ function requireEnv(name: string): string {
 }
 
 const rawDatabaseMode =
-  process.env.ANIMEHUB_DATABASE?.trim().toLowerCase() || "convex";
-if (rawDatabaseMode !== "convex" && rawDatabaseMode !== "turso") {
-  throw new Error(`ANIMEHUB_DATABASE tidak dikenal: ${rawDatabaseMode}`);
+  process.env.ANIMEHUB_DATABASE?.trim().toLowerCase() || "turso";
+if (rawDatabaseMode !== "turso") {
+  throw new Error(
+    `ANIMEHUB_DATABASE tidak dikenal: ${rawDatabaseMode} (hanya "turso")`,
+  );
 }
-const databaseMode: "convex" | "turso" = rawDatabaseMode;
 const collectorToken = requireEnv("COLLECTOR_TOKEN");
-const store = createWorkerStore({
-  mode: databaseMode,
-  collectorToken,
-  convexUrl: databaseMode === "convex" ? requireEnv("CONVEX_URL") : undefined,
-});
+const store = createWorkerStore({ collectorToken });
 const workerId = `gha-${process.env.GITHUB_RUN_ID ?? "local"}-${randomUUID()}`;
 const startedAt = Date.now();
 const adapters = new Map<string, AnimeSourceAdapter>();

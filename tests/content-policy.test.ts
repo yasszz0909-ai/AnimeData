@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { classifyContentPolicy } from "../convex/lib/contentPolicy";
+import { classifyContentPolicy } from "../src/lib/animehub/content-policy";
 
 test("hentai and explicit adult genres are hard-blocked", () => {
   for (const genre of [

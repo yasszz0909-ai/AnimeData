@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+﻿import { rmSync } from "node:fs";
 
 import { createClient } from "@libsql/client";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,7 @@ delete process.env.ANIMEHUB_TURSO_AUTH_TOKEN;
 delete process.env.ANIMEHUB_TURSO_URL;
 process.env.COLLECTOR_TOKEN = collectorToken;
 
-const store = createWorkerStore({ mode: "turso", collectorToken });
+const store = createWorkerStore({ collectorToken });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`GAGAL: ${message}`);

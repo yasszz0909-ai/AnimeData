@@ -1,4 +1,4 @@
-import { createAdapter } from "../src/sources";
+﻿import { createAdapter } from "../src/sources";
 import { createWorkerStore } from "../src/lib/animehub/worker-store";
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 import type { SourceStatus } from "../src/lib/animehub/types";
@@ -6,7 +6,7 @@ import type { SourceStatus } from "../src/lib/animehub/types";
 process.env.ANIMEHUB_DATABASE = "turso";
 const collectorToken = process.env.COLLECTOR_TOKEN?.trim();
 if (!collectorToken) throw new Error("COLLECTOR_TOKEN wajib diset");
-const store = createWorkerStore({ mode: "turso", collectorToken });
+const store = createWorkerStore({ collectorToken });
 
 const sourceFilter = process.argv[2] ?? "";
 const limit = Number(process.argv[3] ?? 200);

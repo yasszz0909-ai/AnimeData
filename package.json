@@ -5,18 +5,16 @@
   "type": "module",
   "description": "Collector and stream verifier for AnimeHub",
   "scripts": {
-    "dev": "convex dev",
-    "codegen": "convex codegen",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test",
+    "test": "node --import tsx --test tests",
     "worker": "tsx src/worker.ts",
+    "status": "tsx scripts/cloud-status.ts",
     "smoke:discover": "tsx scripts/smoke-otakudesu.ts",
     "smoke:play": "tsx scripts/smoke-otakudesu-play.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
-    "cheerio": "^1.2.0",
-    "convex": "^1.52.0"
+    "cheerio": "^1.2.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -1,4 +1,4 @@
-import { createAdapter } from "../src/sources";
+﻿import { createAdapter } from "../src/sources";
 import { createWorkerStore } from "../src/lib/animehub/worker-store";
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 
@@ -8,7 +8,7 @@ if (!slug) throw new Error("Pemakaian: npx tsx scripts/verify-slug.ts <slug> [so
 process.env.ANIMEHUB_DATABASE = "turso";
 const collectorToken = process.env.COLLECTOR_TOKEN?.trim();
 if (!collectorToken) throw new Error("COLLECTOR_TOKEN wajib diset");
-const store = createWorkerStore({ mode: "turso", collectorToken });
+const store = createWorkerStore({ collectorToken });
 
 const client = createAnimeHubTursoClient();
 const animeRow = (await client.execute({

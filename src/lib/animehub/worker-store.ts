@@ -1,6 +1,4 @@
 import type { Transaction } from "@libsql/client";
-import { ConvexHttpClient } from "convex/browser";
-import { anyApi } from "convex/server";
 
 import * as turso from "./turso/backend";
 import type {
@@ -14,16 +12,12 @@ import type {
 } from "./turso/backend";
 import { createAnimeHubTursoClient } from "./turso/client";
 
-const api = anyApi as any;
-
 const RETRY_ATTEMPTS = Math.max(
   1,
   Number(process.env.WORKER_DB_RETRY_ATTEMPTS ?? 5),
 );
 const RETRY_BASE_MS = 500;
 const RETRY_MAX_MS = 8_000;
-
-export type WorkerStoreMode = "convex" | "turso";
 
 export interface WorkerStore {
   enqueueJob(args: {
@@ -128,73 +122,6 @@ async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
   throw lastError;
 }
 
-function createConvexStore(
-  convexUrl: string,
-  collectorToken: string,
-): WorkerStore {
-  const client = new ConvexHttpClient(convexUrl);
-
-  return {
-    async enqueueJob(args) {
-      return await client.mutation(api.collector.enqueueJob, {
-        token: collectorToken,
-        ...args,
-      });
-    },
-    async requeueFailedVerifications(args) {
-      return (await client.mutation(
-        api.collector.requeueFailedVerifications,
-        {
-          token: collectorToken,
-          ...args,
-        },
-      )) as { requeued: number };
-    },
-    async upsertDiscoveryBatch(args) {
-      return await client.mutation(api.ingest.upsertDiscoveryBatch, {
-        token: collectorToken,
-        ...args,
-      });
-    },
-    async applyAnimeDetail(args) {
-      return (await client.mutation(api.ingest.applyAnimeDetail, {
-        token: collectorToken,
-        ...args,
-      })) as DetailResult;
-    },
-    async saveEmbedStream(args) {
-      return await client.mutation(api.ingest.saveEmbedStream, {
-        token: collectorToken,
-        ...args,
-      });
-    },
-    async saveStream(args) {
-      return await client.mutation(api.ingest.saveStream, {
-        token: collectorToken,
-        ...args,
-      });
-    },
-    async claimJobs(args) {
-      return (await client.mutation(api.collector.claimJobs, {
-        token: collectorToken,
-        ...args,
-      })) as ClaimedJob[];
-    },
-    async completeJob(args) {
-      return await client.mutation(api.collector.completeJob, {
-        token: collectorToken,
-        ...args,
-      });
-    },
-    async markVerificationFailure(args) {
-      return await client.mutation(api.ingest.markVerificationFailure, {
-        token: collectorToken,
-        ...args,
-      });
-    },
-  };
-}
-
 function createTursoStore(collectorToken: string): WorkerStore {
   const client = createAnimeHubTursoClient();
 
@@ -277,13 +204,7 @@ function createTursoStore(collectorToken: string): WorkerStore {
 }
 
 export function createWorkerStore(args: {
-  mode: WorkerStoreMode;
   collectorToken: string;
-  convexUrl?: string;
 }): WorkerStore {
-  if (args.mode === "turso") return createTursoStore(args.collectorToken);
-  if (!args.convexUrl) {
-    throw new Error("CONVEX_URL belum diset");
-  }
-  return createConvexStore(args.convexUrl, args.collectorToken);
+  return createTursoStore(args.collectorToken);
 }
