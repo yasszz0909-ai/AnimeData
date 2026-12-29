@@ -19,6 +19,9 @@ jobs:
     name: Refresh expired streams
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Refresh bersifat best-effort. Kalau gagal (Turso timeout, DNS, dll),
+    # worker kolektor di job berikutnya tetap harus jalan.
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,8 +32,20 @@ jobs:
           node-version: "22"
           cache: "npm"
 
+      - name: Validate secrets
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+        run: |
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name kosong atau belum dibuat"
+              exit 1
+            fi
+          done
+
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Enqueue refresh jobs
         run: npx tsx scripts/refresh-expired-streams.ts --apply
@@ -42,6 +57,8 @@ jobs:
   collect:
     name: Collect and verify anime (auto ${{ matrix.shard }})
     needs: refresh
+    # always() + !cancelled(): tetap jalan walau job refresh gagal.
+    if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -70,8 +87,31 @@ jobs:
           node-version: "22"
           cache: "npm"
 
+      - name: Validate secrets
+        run: |
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN COLLECTOR_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name kosong atau belum dibuat"
+              exit 1
+            fi
+          done
+
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Process collector queue
-        run: npx tsx src/worker.ts
+        shell: bash
+        run: |
+          set +e
+          for attempt in 1 2 3; do
+            echo "=== worker attempt $attempt ==="
+            npx tsx src/worker.ts
+            code=$?
+            echo "=== worker exit code $code ==="
+            if [ "$code" -eq 0 ]; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::worker gagal setelah 3 percobaan"
+          exit 1
