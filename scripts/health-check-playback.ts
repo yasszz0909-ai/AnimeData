@@ -23,6 +23,8 @@ interface Target {
   title: string;
   streamId: string | null;
   sourceKey: string | null;
+  playbackMode: "direct" | "embed";
+  embedUrl: string | null;
 }
 
 interface ProbeResult extends Target {
@@ -52,9 +54,10 @@ async function main() {
   const totalPlayable = Number(countResult.rows[0]?.n ?? 0);
 
   const targetResult = await client.execute({
-    sql: `SELECT anime_id, slug, title, stream_id, source_key FROM (
+    sql: `SELECT anime_id, slug, title, stream_id, source_key, playback_mode, embed_url FROM (
             SELECT a.id AS anime_id, a.slug AS slug, a.title AS title,
                    s.id AS stream_id, s.source_key AS source_key,
+                   s.playback_mode AS playback_mode, s.embed_url AS embed_url,
                    ROW_NUMBER() OVER (
                      PARTITION BY a.id
                      ORDER BY e.number ASC, s.verified_at DESC, s.id DESC
@@ -78,6 +81,8 @@ async function main() {
     title: String(row.title),
     streamId: row.stream_id ? String(row.stream_id) : null,
     sourceKey: row.source_key ? String(row.source_key) : null,
+    playbackMode: String(row.playback_mode ?? "direct") === "embed" ? "embed" : "direct",
+    embedUrl: row.embed_url ? String(row.embed_url) : null,
   }));
 
   const results: ProbeResult[] = new Array(targets.length);
@@ -155,6 +160,13 @@ async function probe(target: Target): Promise<ProbeResult> {
     return { ...target, ok: false, error: "tidak ada stream terverifikasi" };
   }
 
+  if (target.playbackMode === "embed") {
+    if (!target.embedUrl) {
+      return { ...target, ok: false, error: "embed tanpa embedUrl" };
+    }
+    return probeEmbed(target);
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
@@ -184,6 +196,43 @@ async function probe(target: Target): Promise<ProbeResult> {
       contentType,
       latencyMs: Date.now() - startedAt,
       error: ok ? undefined : `status ${response.status}, content-type ${contentType || "-"}`,
+    };
+  } catch (error) {
+    return {
+      ...target,
+      ok: false,
+      latencyMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.name + ": " + error.message : String(error),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeEmbed(target: Target): Promise<ProbeResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+  try {
+    const response = await fetch(target.embedUrl!, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+      },
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+    await response.body?.cancel().catch(() => undefined);
+    const ok = response.status >= 200 && response.status < 400;
+    return {
+      ...target,
+      ok,
+      status: response.status,
+      contentType,
+      latencyMs: Date.now() - startedAt,
+      error: ok ? undefined : `embed status ${response.status}`,
     };
   } catch (error) {
     return {
