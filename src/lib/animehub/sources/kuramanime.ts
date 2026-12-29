@@ -13,7 +13,7 @@ import type {
   SourceEpisodeResolution,
   SourceSection,
 } from "../adapter";
-import { resolveEmbedMedia } from "../embeds";
+import { resolveEmbedMedia, verifyEmbedPage } from "../embeds";
 import {
   NoPlayableStreamError,
   SourceHttpClient,
@@ -648,6 +648,20 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
                 bytesVerified: probe.bytesVerified,
               };
             } catch (error) {
+              onProgress?.(`memeriksa player embed ${server.value}`);
+              if (await verifyEmbedPage(this.client, embedUrl, episodeUrl)) {
+                return {
+                  embedUrl,
+                  mediaUrl: "",
+                  mediaType: "mp4",
+                  playbackMode: "embed",
+                  quality: "default",
+                  server: `${server.value} (${new URL(embedUrl).host})`,
+                  headers: {},
+                  expiresAt: null,
+                  bytesVerified: 0,
+                };
+              }
               lastError = this.wrapStreamError(
                 error,
                 `Kuramanime ${server.value} (${new URL(embedUrl).host})`,
