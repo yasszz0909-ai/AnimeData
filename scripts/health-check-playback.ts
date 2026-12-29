@@ -155,7 +155,13 @@ async function main() {
   }
 }
 
-async function probe(target: Target): Promise<ProbeResult> {
+function isTransientFetchError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return /fetch failed|EAI_AGAIN|ECONNRESET|UND_ERR/i.test(error.message) ||
+    /fetch failed|EAI_AGAIN|ECONNRESET|UND_ERR/i.test(String((error as { cause?: unknown }).cause ?? ""));
+}
+
+async function probe(target: Target, attempt = 1): Promise<ProbeResult> {
   if (!target.streamId) {
     return { ...target, ok: false, error: "tidak ada stream terverifikasi" };
   }
@@ -198,6 +204,10 @@ async function probe(target: Target): Promise<ProbeResult> {
       error: ok ? undefined : `status ${response.status}, content-type ${contentType || "-"}`,
     };
   } catch (error) {
+    if (attempt < 3 && isTransientFetchError(error)) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+      return probe(target, attempt + 1);
+    }
     return {
       ...target,
       ok: false,
@@ -209,7 +219,7 @@ async function probe(target: Target): Promise<ProbeResult> {
   }
 }
 
-async function probeEmbed(target: Target): Promise<ProbeResult> {
+async function probeEmbed(target: Target, attempt = 1): Promise<ProbeResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
@@ -235,6 +245,10 @@ async function probeEmbed(target: Target): Promise<ProbeResult> {
       error: ok ? undefined : `embed status ${response.status}`,
     };
   } catch (error) {
+    if (attempt < 3 && isTransientFetchError(error)) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+      return probeEmbed(target, attempt + 1);
+    }
     return {
       ...target,
       ok: false,
