@@ -7,7 +7,7 @@ import type { Client } from "@libsql/client";
  * Convex `_id` strings are preserved as primary keys so existing job payloads,
  * episode sources and stream references remain valid after the migration.
  */
-export const TURSO_SCHEMA_VERSION = "2026-12-29-animehub-v1";
+export const TURSO_SCHEMA_VERSION = "2026-12-30-animehub-v2";
 
 export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -37,7 +37,9 @@ export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
     last_episode_at INTEGER,
     last_verified_at INTEGER,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+    updated_at INTEGER NOT NULL,
+    view_count INTEGER NOT NULL DEFAULT 0,
+    last_viewed_at INTEGER
   )`,
   `CREATE INDEX IF NOT EXISTS idx_anime_publication_updated
     ON anime(publication_status, updated_at DESC, id DESC)`,
@@ -201,10 +203,49 @@ export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
   END`,
 ];
 
+/**
+ * Kolom yang ditambahkan setelah tabel awal dibuat. Dijalankan idempoten
+ * (cek PRAGMA table_info dulu) agar database lama ikut termigrasi.
+ */
+const TURSO_COLUMN_MIGRATIONS: readonly {
+  table: string;
+  column: string;
+  definition: string;
+}[] = [
+  {
+    table: "anime",
+    column: "view_count",
+    definition: "INTEGER NOT NULL DEFAULT 0",
+  },
+  { table: "anime", column: "last_viewed_at", definition: "INTEGER" },
+];
+
+const POST_MIGRATION_STATEMENTS: readonly string[] = [
+  `CREATE INDEX IF NOT EXISTS idx_anime_popularity
+    ON anime(publication_status, view_count DESC, updated_at DESC, id DESC)`,
+];
+
 export async function ensureTursoSchema(client: Client): Promise<void> {
   for (const statement of TURSO_SCHEMA_STATEMENTS) {
     await client.execute(statement);
   }
+
+  for (const migration of TURSO_COLUMN_MIGRATIONS) {
+    const info = await client.execute(`PRAGMA table_info(${migration.table})`);
+    const exists = info.rows.some(
+      (row) => String(row.name) === migration.column,
+    );
+    if (!exists) {
+      await client.execute(
+        `ALTER TABLE ${migration.table} ADD COLUMN ${migration.column} ${migration.definition}`,
+      );
+    }
+  }
+
+  for (const statement of POST_MIGRATION_STATEMENTS) {
+    await client.execute(statement);
+  }
+
   await client.execute({
     sql: `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)`,
     args: [TURSO_SCHEMA_VERSION, Date.now()],

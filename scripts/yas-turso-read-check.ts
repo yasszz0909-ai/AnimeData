@@ -41,7 +41,7 @@ async function main() {
   const coming = await tursoListCatalog({ publicationStatus: "COMING_SOON", pageSize: 5 });
   check(coming.items.length === 2, "COMING_SOON has 2 items");
 
-  const search = await tursoSearchCatalog({ text: "shy", limit: 10 });
+  const search = await tursoSearchCatalog({ text: "shy", pageSize: 10 });
   const shy = search.items.find((item) => item.slug === "shy-2nd-season");
   check(Boolean(shy), "search finds shy-2nd-season");
   console.log("shy coverage:", shy?.verifiedEpisodeCount, "/", shy?.totalEpisodes);
