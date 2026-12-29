@@ -1,0 +1,119 @@
+name: AnimeHub Playback Health
+
+on:
+  schedule:
+    # Setiap 6 jam (UTC). Berjalan di GitHub, tidak butuh laptop menyala.
+    - cron: "43 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: animehub-health
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  health:
+    name: Playback health check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      HEALTH_SAMPLE: "100"
+      HEALTH_CONCURRENCY: "4"
+      HEALTH_TIMEOUT_MS: "30000"
+      HEALTH_OUT: ".health/playback-health.json"
+      HEALTH_MIN_RATE: "0.95"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Validate secrets
+        run: |
+          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name kosong atau belum dibuat"
+              exit 1
+            fi
+          done
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Queue report
+        run: npx tsx scripts/queue-report.ts
+
+      - name: Playback health check
+        run: npx tsx scripts/health-check-playback.ts
+
+      - name: Gate and summarize
+        if: always()
+        run: |
+          if [ ! -f .health/playback-health.json ]; then
+            echo "::error::Laporan health tidak dihasilkan"
+            echo "Health check tidak menghasilkan laporan." > .health/playback-health-summary.md
+            exit 1
+          fi
+          node <<'NODE'
+          const fs = require("fs");
+          const r = JSON.parse(fs.readFileSync(".health/playback-health.json", "utf8"));
+          const pct = (r.successRate * 100).toFixed(1);
+          const lines = [
+            `## Playback health: ${pct}% (${r.ok}/${r.tested})`,
+            `- Playable total: ${r.totalPlayable}`,
+            "### Per sumber",
+            ...Object.entries(r.bySource).map(
+              ([k, v]) => `- ${k}: ${(v.rate * 100).toFixed(1)}% (${v.ok}/${v.tested})`,
+            ),
+          ];
+          if (r.failures && r.failures.length) {
+            lines.push("### Kegagalan");
+            for (const f of r.failures.slice(0, 20)) {
+              lines.push(
+                `- ${f.slug} | stream=${f.streamId ?? "-"} | source=${f.sourceKey ?? "-"} | status=${f.status ?? "-"} | ${f.error ?? f.contentType ?? ""}`,
+              );
+            }
+          }
+          const md = lines.join("\n") + "\n";
+          fs.writeFileSync(".health/playback-health-summary.md", md);
+          if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+          const threshold = Number(process.env.HEALTH_MIN_RATE || 0.95);
+          console.log(`rate=${r.successRate} threshold=${threshold}`);
+          if (r.successRate < threshold) {
+            console.error("::error::Playback success rate below threshold");
+            process.exit(1);
+          }
+          NODE
+
+      - name: Upload health artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playback-health
+          path: |
+            .health/playback-health.json
+            .health/playback-health-summary.md
+            .health/queue-report.json
+          if-no-files-found: ignore
+
+      - name: Open failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          body="$(cat .health/playback-health-summary.md 2>/dev/null || echo 'Health check gagal sebelum laporan terbentuk.')"
+          existing="$(gh issue list --state open --limit 1 --search 'in:title AnimeHub playback health' --json number --jq '.[0].number' 2>/dev/null || true)"
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "AnimeHub playback health below threshold" --body "$body"
+          fi
