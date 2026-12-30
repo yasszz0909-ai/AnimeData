@@ -4,16 +4,24 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  warp:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Cek isi halaman kandidat
+      - name: Pasang Cloudflare WARP
         shell: bash
         run: |
           set +e
-          for u in https://kuramanime.xyz/ https://anoboy.live/ https://kuronime.biz/ https://oploverz.bz/ https://samehadaku.li/ https://www.sankavollerei.com/; do
-            echo "== $u"
-            curl -s -L -m 25 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -o /tmp/p.html -w "http=%{http_code} size=%{size_download} final=%{url_effective}\n" "$u"
-            grep -io "<title>[^<]*" /tmp/p.html | head -2
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ noble main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
+          sudo apt-get update -qq
+          sudo apt-get install -y cloudflare-warp
+          warp-cli --accept-tos registration new
+          warp-cli --accept-tos connect
+          sleep 12
+          echo "--- trace ---"
+          curl -s -m 20 https://www.cloudflare.com/cdn-cgi/trace | grep -E 'warp|ip='
+          echo "--- sumber ---"
+          for u in https://otakudesu.host/ https://kuronime.sbs/ https://v21.kuramanime.bet/ https://samehadaku.li/ https://oploverz.xin/; do
+            echo "$(curl -s -o /dev/null -w '%{http_code}' -m 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' "$u")  $u"
           done
