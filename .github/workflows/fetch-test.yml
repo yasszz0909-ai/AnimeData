@@ -1,0 +1,24 @@
+name: Fetch Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Cek status akses sumber
+        shell: bash
+        run: |
+          for u in https://otakudesu.host/ https://samehadaku.li/ https://kuronime.sbs/ https://v21.kuramanime.bet/ https://oploverz.xin/; do
+            echo "== $u"
+            curl -s -o /dev/null -w "plain %{http_code}\n" -m 20 "$u"
+            curl -s -o /dev/null -w "ua    %{http_code}\n" -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u"
+            curl -s -o /dev/null -w "full  %{http_code}\n" -m 20 \
+              -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
+              -H "Accept-Language: id-ID,id;q=0.9,en;q=0.8" \
+              -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u"
+          done
+          echo "--- isi halaman otakudesu (600 byte pertama) ---"
+          curl -s -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" https://otakudesu.host/ | head -c 600
