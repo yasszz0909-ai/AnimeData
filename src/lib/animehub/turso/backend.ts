@@ -323,15 +323,24 @@ export async function claimJobs(
   const sourceFilter = sourceKeys?.length
     ? ` AND source_key IN (${sourceKeys.map(() => "?").join(",")})`
     : "";
+  const sourceFilterJ = sourceKeys?.length
+    ? ` AND j.source_key IN (${sourceKeys.map(() => "?").join(",")})`
+    : "";
   const sourceArgs = sourceKeys?.length ? sourceKeys : [];
   const sql = `WITH candidates AS (
     SELECT id, 0 AS priority, COALESCE(lease_until, 0) AS sort_key
     FROM jobs
     WHERE status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?${sourceFilter}
     UNION ALL
-    SELECT id, 1, next_run_at
-    FROM jobs
-    WHERE status = 'QUEUED' AND type = 'verify' AND next_run_at <= ?${sourceFilter}
+    -- Verify jobs for titles that are not public yet come before everything
+    -- else: one verified episode is enough to publish a title, so this is the
+    -- fastest route from "hidden" to "PLAYABLE" for the whole catalog.
+    SELECT j.id,
+           CASE WHEN a.publication_status = 'PLAYABLE' THEN 4 ELSE 1 END AS priority,
+           j.next_run_at AS sort_key
+    FROM jobs j
+    LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
+    WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}
     UNION ALL
     SELECT id, 2, next_run_at
     FROM jobs
