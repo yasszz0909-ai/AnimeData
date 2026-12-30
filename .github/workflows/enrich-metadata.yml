@@ -1,0 +1,71 @@
+name: AnimeHub Enrich Metadata
+
+# Fase 2: mengisi poster/tipe/tahun kosong dari dataset anime-offline-database.
+# Berbagi grup concurrency dengan kolektor supaya tidak menulis DB bersamaan.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 21 * * *"
+
+concurrency:
+  group: animehub-collect-github-db
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+
+      - name: Ambil dataset anime-offline-database
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSL -f -o data/anime-offline-database.json \
+            "https://github.com/manami-project/anime-offline-database/releases/latest/download/anime-offline-database-minified.json"
+          ls -lh data/anime-offline-database.json
+
+      - name: Jalankan enrichment
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: npx tsx scripts/enrich-metadata.ts data/anime-offline-database.json
+
+      - name: Simpan database ke branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          gzip -9 -c data/animehub.sqlite > animehub.sqlite.gz
+          mkdir -p backup-repo
+          git init -q backup-repo
+          cd backup-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          cp ../animehub.sqlite.gz .
+          git add animehub.sqlite.gz
+          git commit -q -m "chore(db): enrich metadata $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/db-backup
