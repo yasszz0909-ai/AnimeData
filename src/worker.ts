@@ -354,17 +354,26 @@ async function main() {
 
   const runSlot = async (slot: number) => {
     const slotWorkerId = `${workerId}-${slot}`;
+    // Sebar awal tiap slot supaya 24 klaim tidak bertabrakan di saat yang sama.
+    if (slot > 0) await new Promise((resolve) => setTimeout(resolve, slot * 120));
     while (
       processed + failed < MAX_JOBS &&
       Date.now() - startedAt < MAX_RUNTIME_MS
     ) {
-      const jobs = await store.claimJobs({
-        workerId: slotWorkerId,
-        limit: 1,
-        leaseMs: LEASE_MS,
-        sourceKeys: SOURCE_ALLOWLIST.size ? [...SOURCE_ALLOWLIST] : undefined,
-        types: JOB_TYPE_ALLOWLIST.size ? [...JOB_TYPE_ALLOWLIST] : undefined,
-      });
+      let jobs: ClaimedJob[] = [];
+      try {
+        jobs = await store.claimJobs({
+          workerId: slotWorkerId,
+          limit: 1,
+          leaseMs: LEASE_MS,
+          sourceKeys: SOURCE_ALLOWLIST.size ? [...SOURCE_ALLOWLIST] : undefined,
+          types: JOB_TYPE_ALLOWLIST.size ? [...JOB_TYPE_ALLOWLIST] : undefined,
+        });
+      } catch (claimError) {
+        console.error(`Klaim job gagal (slot ${slot}): ${errorMessage(claimError)}`);
+        await new Promise((resolve) => setTimeout(resolve, 2_000 + Math.random() * 2_000));
+        continue;
+      }
 
       if (jobs.length === 0) {
         if (Date.now() - lastActivityAt > IDLE_WAIT_MS) break;
