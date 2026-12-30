@@ -1,27 +1,23 @@
 name: AnimeData Status Report
 
+# Fase 0: observabilitas otomatis. Membaca database dari branch db-backup dan
+# menyimpan laporan JSON ke branch reports/status tiap 6 jam.
 on:
-  push:
-    paths:
-      - "scripts/status-report.ts"
-      - ".github/workflows/status-report.yml"
+  schedule:
+    - cron: "15 */6 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: animedata-status-report
-  cancel-in-progress: true
+  group: animehub-status-report
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   report:
-    name: Tulis laporan status ke branch reports/status
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,15 +31,50 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Generate report
-        run: npx tsx scripts/status-report.ts
-
-      - name: Publish report branch
+      - name: Ambil database dari branch db-backup
+        shell: bash
         run: |
           set -euo pipefail
-          git config user.name "animedata-bot"
-          git config user.email "animedata-bot@users.noreply.github.com"
-          git checkout --orphan reports/status
-          git add -f reports/animehub-status.json
-          git commit -m "chore(report): status kolektor $(date -u +%FT%TZ)"
-          git push --force origin HEAD:reports/status
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+
+      - name: Buat laporan
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          STATUS_OUT: reports/animehub-status.json
+        run: npx tsx scripts/status-report.ts
+
+      - name: Tulis ringkasan ke run
+        shell: bash
+        run: |
+          set +e
+          {
+            echo "## AnimeHub Status $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo ""
+            jq -r '.publication | to_entries[] | "- \(.key): \(.value)"' reports/animehub-status.json
+            echo ""
+            echo "| sumber | playable | hidden | tanpa episode |"
+            echo "|---|---|---|---|"
+            jq -r '.perSource[] | "| \(.source_key) | \(.playable) | \(.hidden) | \(.no_episodes) |"' reports/animehub-status.json
+            echo ""
+            echo "### Alasan HIDDEN"
+            jq -r '.hiddenReasons[] | "- \(.reason): \(.n)"' reports/animehub-status.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Simpan laporan ke branch reports/status
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report-repo
+          git init -q report-repo
+          cd report-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          cp ../reports/animehub-status.json .
+          git add animehub-status.json
+          git commit -q -m "chore(report): status $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/reports/status
