@@ -169,6 +169,20 @@ jobs:
             -d '{"ref":"main"}')
           echo "dispatch run berikutnya: HTTP $code"
 
+      # Event workflow_run tidak selalu muncul untuk run yang dipicu lewat
+      # GITHUB_TOKEN, jadi snapshot dipanggil eksplisit di sini.
+      - name: Picu snapshot katalog
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/snapshot.yml/dispatches" \
+            -d '{"ref":"main"}')
+          echo "dispatch snapshot: HTTP $code"
+
       # Beri tahu pemilik repo bila worker gagal, tanpa membanjiri issue:
       # cukup satu issue terbuka sampai ditutup manual.
       - name: Laporkan worker gagal lewat issue

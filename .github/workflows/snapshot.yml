@@ -115,3 +115,17 @@ jobs:
           fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Laporan status juga harus dipanggil eksplisit: snapshot bisa dipicu
+      # lewat workflow_dispatch (token), yang tidak memancarkan workflow_run.
+      - name: Picu laporan status
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/status-report.yml/dispatches" \
+            -d '{"ref":"main"}')
+          echo "dispatch laporan status: HTTP $code"
