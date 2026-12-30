@@ -13,5 +13,10 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["convex/**/*.ts", "src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
+  "include": ["convex/**/*.ts", "src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"],
+  "exclude": [
+    "scripts/probe-embed-hosts.ts",
+    "scripts/probe-stream.ts",
+    "scripts/yas-turso-read-check.ts"
+  ]
 }
