@@ -8,16 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Cek API animepahe.su
+      - name: Cek animekai
         shell: bash
         run: |
           set +e
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'
-          for base in https://animepahe.su https://animepahe.ru; do
-            echo "== $base api =="
-            curl -sS -L -m 25 -A "$UA" "$base/api?m=search&q=naruto" -o /tmp/s.json -w 'http=%{http_code} bytes=%{size_download} url=%{url_effective}\n'
-            head -c 300 /tmp/s.json; echo
-            echo "== $base home =="
-            curl -sS -L -m 25 -A "$UA" "$base/" -o /tmp/h.html -w 'http=%{http_code} bytes=%{size_download}\n'
-            grep -o 'href="[^"]\{1,60\}"' /tmp/h.html | sort -u | head -25
+          for base in https://animekai.to https://animekai.to/home; do
+            echo "== $base =="
+            curl -sS -L -m 25 -A "$UA" "$base" -o /tmp/h.html -w 'http=%{http_code} bytes=%{size_download} url=%{url_effective}\n'
+            grep -o 'href="[^"]\{1,70\}"' /tmp/h.html | sort -u | head -30
           done
+          echo "== ajax search =="
+          curl -sS -L -m 25 -A "$UA" 'https://animekai.to/ajax/anime/search?keyword=naruto' -o /tmp/s.json -w 'http=%{http_code} bytes=%{size_download}\n'
+          head -c 400 /tmp/s.json; echo
