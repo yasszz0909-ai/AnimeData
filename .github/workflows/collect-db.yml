@@ -5,6 +5,7 @@ name: AnimeHub Collect (database di GitHub)
 on:
   schedule:
     - cron: "25 * * * *"
+    - cron: "55 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -13,6 +14,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   collect:
@@ -110,3 +112,15 @@ jobs:
           git add animehub.sqlite.gz
           git commit -q -m "chore(db): backup $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
           git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/db-backup
+
+      - name: Antrekan run kolektor berikutnya (rantai otomatis)
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/collect-db.yml/dispatches" \
+            -d '{"ref":"main"}')
+          echo "dispatch run berikutnya: HTTP $code"
