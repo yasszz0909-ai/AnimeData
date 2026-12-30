@@ -13,3 +13,6 @@ coverage/
 # Snapshot katalog (dibuat workflow, dipublikasikan ke branch snapshot)
 snapshot/
 .snapshot-test/
+
+# Database SQLite lokal (backup otomatis ada di branch db-backup)
+data/
