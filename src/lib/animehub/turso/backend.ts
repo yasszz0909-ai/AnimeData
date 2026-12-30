@@ -362,9 +362,6 @@ export async function claimJobs(
   const sourceFilter = sourceKeys?.length
     ? ` AND source_key IN (${sourceKeys.map(() => "?").join(",")})`
     : "";
-  const sourceFilterJ = sourceKeys?.length
-    ? ` AND j.source_key IN (${sourceKeys.map(() => "?").join(",")})`
-    : "";
   const sourceArgs = sourceKeys?.length ? sourceKeys : [];
   const types = args.types
     ?.map((type) => type.trim())
@@ -407,21 +404,32 @@ export async function claimJobs(
       LIMIT ?
     )
     UNION ALL
-    SELECT id,
-           CASE WHEN publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
-           next_run_at AS sort_key,
-           type
+    SELECT id, priority, sort_key, type
     FROM (
       SELECT j.id AS id,
-             j.next_run_at AS next_run_at,
+             CASE WHEN a.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
+             j.next_run_at AS sort_key,
              j.type AS type,
-             a.publication_status AS publication_status
-      FROM jobs j
+             json_extract(j.payload, '$.animeId') AS anime_id,
+             ROW_NUMBER() OVER (
+               PARTITION BY json_extract(j.payload, '$.animeId')
+               ORDER BY j.next_run_at ASC, j.id ASC
+             ) AS rn
+      FROM (
+        SELECT id, next_run_at, type, payload
+        FROM jobs
+        WHERE status = 'QUEUED' AND type = 'verify' AND next_run_at <= ?${sourceFilter}
+        ORDER BY next_run_at ASC
+        LIMIT 3000
+      ) j
       LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
-      WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}
-      ORDER BY j.next_run_at ASC
-      LIMIT ?
-    )
+    ) v
+    WHERE v.rn = 1
+      AND NOT EXISTS (
+        SELECT 1 FROM jobs r
+        WHERE r.status = 'RUNNING' AND r.type = 'verify'
+          AND json_extract(r.payload, '$.animeId') = v.anime_id
+      )
   ), picked AS (
     SELECT id FROM candidates${typeFilter}
     ORDER BY priority ASC, sort_key ASC, id ASC
@@ -450,7 +458,6 @@ export async function claimJobs(
       limit,
       now,
       ...sourceArgs,
-      limit,
       ...typeArgs,
       limit,
       args.workerId,
