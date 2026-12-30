@@ -1,0 +1,50 @@
+name: DB Stats
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+          ls -lh data/animehub.sqlite
+
+      - name: Statistik per sumber
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set -euo pipefail
+          echo "=== per sumber ==="
+          npx tsx scripts/db-query.ts "SELECT s.source_key, COUNT(DISTINCT s.anime_id) AS total, COUNT(DISTINCT CASE WHEN a.publication_status='PLAYABLE' THEN a.id END) AS playable, COUNT(DISTINCT CASE WHEN a.publication_status='HIDDEN' THEN a.id END) AS hidden FROM anime_sources s JOIN anime a ON a.id=s.anime_id GROUP BY s.source_key ORDER BY total DESC"
+          echo "=== gabungan samehadaku + oploverz ==="
+          npx tsx scripts/db-query.ts "SELECT COUNT(DISTINCT s.anime_id) AS total FROM anime_sources s WHERE s.source_key IN ('samehadaku','oploverz')"
+          echo "=== status gabungan ==="
+          npx tsx scripts/db-query.ts "SELECT a.publication_status, COUNT(*) AS n FROM anime a WHERE a.id IN (SELECT s.anime_id FROM anime_sources s WHERE s.source_key IN ('samehadaku','oploverz')) GROUP BY a.publication_status"
+          echo "=== hidden yang punya episode verified ==="
+          npx tsx scripts/db-query.ts "SELECT COUNT(*) AS n FROM anime a WHERE a.publication_status='HIDDEN' AND a.verified_episode_count > 0 AND a.id IN (SELECT s.anime_id FROM anime_sources s WHERE s.source_key IN ('samehadaku','oploverz'))"
