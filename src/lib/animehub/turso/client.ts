@@ -23,11 +23,17 @@ export function getTursoConfig(): TursoConfig {
   return { url, authToken };
 }
 
+function poolConcurrency(): number {
+  const raw = Number(process.env.ANIMEHUB_DB_CONCURRENCY ?? 40);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 40;
+}
+
 export function createAnimeHubTursoClient(): Client {
   const config = getTursoConfig();
   return createClient({
     url: config.url,
     authToken: config.authToken,
+    concurrency: poolConcurrency(),
   });
 }
 
@@ -36,5 +42,6 @@ export function createTursoReadClient(): Client {
   return createClient({
     url: config.url,
     authToken: config.authToken,
+    concurrency: poolConcurrency(),
   });
 }
