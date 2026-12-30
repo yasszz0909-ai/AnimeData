@@ -144,19 +144,30 @@ async function main() {
     });
     const anime = animeResult.rows.map((row) => toAnime(row as Record<string, unknown>));
 
-    // 2. Episode VERIFIED untuk judul yang diekspor.
+    // 2. Episode VERIFIED. Tanpa --limit: ambil semua episode sekaligus
+    //    (menghindari IN dengan ribuan placeholder yang ditolak server).
     const slugById = new Map(anime.map((item) => [item.id, item.slug]));
     const episodesBySlug = new Map<string, SnapshotEpisode[]>();
     let episodeCount = 0;
 
-    if (anime.length > 0) {
-      const placeholders = anime.map(() => "?").join(",");
-      const episodeResult = await client.execute({
-        sql: `SELECT id, anime_id, number, episode_key, title, is_special, verified_at
-              FROM episodes
-              WHERE status = 'VERIFIED' AND anime_id IN (${placeholders})`,
-        args: anime.map((item) => item.id),
-      });
+    const episodeQuery =
+      limit === null
+        ? client.execute(
+            `SELECT id, anime_id, number, episode_key, title, is_special, verified_at
+             FROM episodes
+             WHERE status = 'VERIFIED'`,
+          )
+        : anime.length > 0
+          ? client.execute({
+              sql: `SELECT id, anime_id, number, episode_key, title, is_special, verified_at
+                    FROM episodes
+                    WHERE status = 'VERIFIED' AND anime_id IN (${anime.map(() => "?").join(",")})`,
+              args: anime.map((item) => item.id),
+            })
+          : Promise.resolve(null);
+
+    const episodeResult = await episodeQuery;
+    if (episodeResult) {
       for (const row of episodeResult.rows) {
         const slug = slugById.get(String(row.anime_id));
         if (!slug) continue;
