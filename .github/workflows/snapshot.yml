@@ -49,7 +49,7 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
 
       - name: Publish export log on failure
-        if: steps.export.outcome == 'failure'
+        if: ${{ failure() && steps.export.outcome == 'failure' }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/snapshot-debug
