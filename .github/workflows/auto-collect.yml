@@ -115,3 +115,33 @@ jobs:
           done
           echo "::error::worker gagal setelah 3 percobaan"
           exit 1
+
+  notify:
+    name: Announce new titles to Yas-Hub
+    needs: collect
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Send new-title announcements
+        run: npx tsx scripts/notify-new-titles.ts
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          AUTOMATION_WEBHOOK_SECRET: ${{ secrets.AUTOMATION_WEBHOOK_SECRET }}
+          YAS_HUB_URL: ${{ vars.YAS_HUB_URL || 'https://yas-hub-two.vercel.app' }}
+          NOTIFY_WINDOW_HOURS: "2"
+          NOTIFY_LIMIT: "5"
