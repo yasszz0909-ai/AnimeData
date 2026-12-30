@@ -1,0 +1,49 @@
+name: AnimeData Status Report
+
+on:
+  push:
+    paths:
+      - "scripts/status-report.ts"
+      - ".github/workflows/status-report.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: animedata-status-report
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  report:
+    name: Tulis laporan status ke branch reports/status
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate report
+        run: npx tsx scripts/status-report.ts
+
+      - name: Publish report branch
+        run: |
+          set -euo pipefail
+          git config user.name "animedata-bot"
+          git config user.email "animedata-bot@users.noreply.github.com"
+          git checkout --orphan reports/status
+          git add -f reports/animehub-status.json
+          git commit -m "chore(report): status kolektor $(date -u +%FT%TZ)"
+          git push --force origin HEAD:reports/status

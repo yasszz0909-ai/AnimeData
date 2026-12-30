@@ -1,0 +1,126 @@
+/**
+ * Laporan diagnostik kolektor: kondisi katalog, antrean job, dan episode
+ * per sumber. Dijalankan oleh workflow "AnimeData Status Report" yang
+ * meng-commit hasilnya ke branch `reports/status`.
+ *
+ * Env: STATUS_OUT (default reports/animehub-status.json)
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
+
+type Row = Record<string, unknown>;
+
+function num(value: unknown): number {
+  return Number(value ?? 0);
+}
+
+async function main() {
+  const client = createAnimeHubTursoClient();
+  const outPath = process.env.STATUS_OUT || join(process.cwd(), "reports", "animehub-status.json");
+
+  async function rows(sql: string, args: (string | number | null)[] = []): Promise<Row[]> {
+    const result = await client.execute({ sql, args });
+    return result.rows as Row[];
+  }
+
+  const publication = Object.fromEntries(
+    (await rows(
+      "SELECT publication_status AS k, COUNT(*) AS n FROM anime GROUP BY publication_status",
+    )).map((r) => [String(r.k), num(r.n)]),
+  );
+
+  const perSource = await rows(`
+    SELECT
+      s.source_key AS source_key,
+      COUNT(*) AS anime_sources,
+      SUM(CASE WHEN TRIM(COALESCE(a.type, '')) <> '' THEN 1 ELSE 0 END) AS detailed,
+      SUM(CASE WHEN a.publication_status = 'PLAYABLE' THEN 1 ELSE 0 END) AS playable,
+      SUM(CASE WHEN a.publication_status = 'HIDDEN' THEN 1 ELSE 0 END) AS hidden,
+      SUM(CASE WHEN NOT EXISTS (
+        SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.is_special = 0
+      ) THEN 1 ELSE 0 END) AS no_episodes
+    FROM anime_sources s
+    JOIN anime a ON a.id = s.anime_id
+    GROUP BY s.source_key
+    ORDER BY s.source_key
+  `);
+
+  const jobs = await rows(`
+    SELECT source_key, type, status, COUNT(*) AS n
+    FROM jobs
+    GROUP BY source_key, type, status
+    ORDER BY source_key, type, status
+  `);
+
+  const jobErrors = await rows(`
+    SELECT source_key, type, status, SUBSTR(COALESCE(last_error, '(kosong)'), 1, 160) AS err, COUNT(*) AS n
+    FROM jobs
+    WHERE status IN ('FAILED', 'QUEUED', 'RUNNING') AND COALESCE(last_error, '') <> ''
+    GROUP BY source_key, type, status, err
+    ORDER BY n DESC
+    LIMIT 40
+  `);
+
+  const jobAges = await rows(`
+    SELECT source_key, type, status, COUNT(*) AS n,
+           MIN(updated_at) AS oldest, MAX(updated_at) AS newest
+    FROM jobs
+    WHERE status IN ('QUEUED', 'RUNNING')
+    GROUP BY source_key, type, status
+  `);
+
+  const episodesBySource = await rows(`
+    SELECT es.source_key AS source_key, e.status AS status, COUNT(DISTINCT e.id) AS n
+    FROM episode_sources es
+    JOIN episodes e ON e.id = es.episode_id
+    GROUP BY es.source_key, e.status
+  `);
+
+  const topEpisodeErrors = await rows(`
+    SELECT SUBSTR(COALESCE(last_error, '(kosong)'), 1, 160) AS err, COUNT(*) AS n
+    FROM episodes
+    WHERE status = 'FAILED'
+    GROUP BY err
+    ORDER BY n DESC
+    LIMIT 20
+  `);
+
+  const hiddenReasons = await rows(`
+    SELECT
+      CASE
+        WHEN a.content_policy = 'blocked' THEN 'blocked'
+        WHEN TRIM(COALESCE(a.title, '')) = '' OR TRIM(COALESCE(a.poster_url, '')) = '' THEN 'no title/poster'
+        WHEN a.source_status = 'UPCOMING' THEN 'upcoming'
+        WHEN TRIM(COALESCE(a.type, '')) = '' THEN 'no type'
+        WHEN a.source_status = 'COMPLETED' AND TRIM(COALESCE(a.synopsis, '')) = '' THEN 'no synopsis'
+        WHEN NOT EXISTS (SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL) THEN 'no episodes'
+        ELSE 'episodes not verified'
+      END AS reason,
+      COUNT(*) AS n
+    FROM anime a
+    WHERE a.publication_status = 'HIDDEN'
+    GROUP BY reason
+    ORDER BY n DESC
+  `);
+
+  client.close();
+
+  const report = {
+    generatedAt: new Date().toISOString(),
+    publication,
+    perSource,
+    jobs,
+    jobErrors,
+    jobAges,
+    episodesBySource,
+    topEpisodeErrors,
+    hiddenReasons,
+  };
+
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 2).slice(0, 4000));
+}
+
+await main();
