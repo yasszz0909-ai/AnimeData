@@ -1,0 +1,43 @@
+name: Probe Kandidat Sumber
+
+# Pemeriksaan ringan mingguan untuk melihat apakah kandidat sumber baru
+# sudah menampilkan konten asli (bukan halaman parkir / anti-bot).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Probe kandidat
+        shell: bash
+        run: npx tsx scripts/probe-candidates.ts | tee probe-result.json
+
+      - name: Tulis ringkasan
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Hasil probe kandidat sumber"
+            echo '```json'
+            cat probe-result.json 2>/dev/null || echo "tidak ada hasil"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
