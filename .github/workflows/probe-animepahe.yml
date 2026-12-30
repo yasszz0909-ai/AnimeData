@@ -1,0 +1,31 @@
+name: Probe AnimePahe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Cek API animepahe
+        shell: bash
+        run: |
+          set +e
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'
+          echo "== search =="
+          curl -sS -m 30 -A "$UA" 'https://animepahe.ru/api?m=search&q=naruto' -o /tmp/search.json -w 'http=%{http_code} bytes=%{size_download}\n'
+          head -c 1200 /tmp/search.json; echo
+          ID=$(head -c 4000 /tmp/search.json | grep -o '"session":"[a-z0-9]*"' | head -1 | cut -d'"' -f4)
+          echo "id=$ID"
+          echo "== release =="
+          curl -sS -m 30 -A "$UA" "https://animepahe.ru/api?m=release&id=$ID&sort=episode_asc&page=1" -o /tmp/release.json -w 'http=%{http_code} bytes=%{size_download}\n'
+          head -c 1200 /tmp/release.json; echo
+          echo "== episode page =="
+          EP=$(head -c 4000 /tmp/release.json | grep -o '"episode":"[0-9.]*"' | head -1 | cut -d'"' -f4)
+          echo "ep=$EP"
+          curl -sS -m 30 -A "$UA" "https://animepahe.ru/play/$ID/$EP" -o /tmp/ep.html -w 'http=%{http_code} bytes=%{size_download}\n'
+          grep -o 'pahe\.[a-z]*[^<]\{0,80\}' /tmp/ep.html | head -5
+          echo "== play list =="
+          curl -sS -m 30 -A "$UA" "https://animepahe.ru/api?m=links&id=$ID&episode=$EP&session=anon" -o /tmp/links.json -w 'http=%{http_code} bytes=%{size_download}\n' 2>&1 | head -3
+          head -c 600 /tmp/links.json; echo
