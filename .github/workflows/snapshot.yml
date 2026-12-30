@@ -38,6 +38,16 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+          ls -lh data/animehub.sqlite
+
       - name: Export snapshot
         id: export
         shell: bash
@@ -45,8 +55,7 @@ jobs:
           set -o pipefail
           npx tsx scripts/export-snapshot.ts --out snapshot 2>&1 | tee /tmp/snapshot-export.log
         env:
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
 
       - name: Publish export log on failure
         if: ${{ failure() && steps.export.outcome == 'failure' }}
