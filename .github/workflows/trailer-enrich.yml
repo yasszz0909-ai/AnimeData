@@ -1,0 +1,49 @@
+name: AnimeHub Trailer Enrich
+
+# Mengisi trailer_url dari AniList untuk anime COMING_SOON / ONGOING.
+# Mingguan (Senin 03:00 WIB = Minggu 20:00 UTC) + bisa dijalankan manual.
+on:
+  schedule:
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+    inputs:
+      all:
+        description: "Proses semua anime publik (bukan hanya coming soon/ongoing)"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - scripts/enrich-trailer.ts
+      - .github/workflows/trailer-enrich.yml
+
+concurrency:
+  group: animehub-trailer-enrich
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  enrich:
+    name: Enrich trailer URLs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Enrich trailers
+        run: npx tsx scripts/enrich-trailer.ts ${{ inputs.all && '--all' || '' }}
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}

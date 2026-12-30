@@ -1,241 +1,311 @@
 /**
- * Sinkronisasi jadwal rilis mingguan (hari tayang) dari situs sumber.
+ * Sinkronisasi jadwal rilis mingguan (hari & jam tayang, WIB) dari AniList.
  *
- * Sumber:
- *   - otakudesu.host/jadwal-rilis/   (h2 hari + daftar tautan anime)
- *   - kuronime.sbs/jadwal-rilis/     (section per hari + kartu anime)
+ * Alasan: situs sumber (otakudesu/kuronime) memblokir IP GitHub Actions (403),
+ * sedangkan AniList GraphQL terbuka dan memuat jadwal episode per judul.
  *
- * Hasil disimpan ke kolom `anime.airing_day` (0=Senin .. 6=Minggu, WIB).
- * Pencocokan: page_url di `anime_sources`, lalu fallback normalisasi judul.
+ * Alur:
+ *   1. Ambil airingSchedules 8 hari ke depan, cocokkan judulnya ke kandidat.
+ *   2. Sisa kandidat dicari satu per satu lewat Media(search:) + nextAiringEpisode.
+ *   3. Simpan `anime.airing_day` (0=Senin .. 6=Minggu) dan `anime.airing_time` ("HH:MM").
+ *
+ * Kandidat = anime publik (PLAYABLE/COMING_SOON) yang source_status-nya ONGOING.
  *
  * Usage:
- *   npx tsx scripts/sync-schedule.ts            # tulis ke Turso
- *   npx tsx scripts/sync-schedule.ts --dry      # hanya laporan
- *   npx tsx scripts/sync-schedule.ts --dump     # tampilkan cuplikan page_url DB
+ *   npx tsx scripts/sync-schedule.ts                     # tulis ke Turso
+ *   npx tsx scripts/sync-schedule.ts --dry               # hanya laporan
+ *   npx tsx scripts/sync-schedule.ts --dry --snapshot    # tanpa DB (pakai snapshot publik)
+ *   npx tsx scripts/sync-schedule.ts --dry --limit 10    # batasi pencarian per judul
  *
- * Env: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN
+ * Env: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN (tidak perlu untuk --dry --snapshot)
  */
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 import { ensureTursoSchema } from "../src/lib/animehub/turso/schema";
 
 const DAY_NAMES = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
-const DAY_INDEX = new Map(DAY_NAMES.map((name, index) => [name.toLowerCase(), index]));
 
 const DRY = process.argv.includes("--dry");
-const DUMP = process.argv.includes("--dump");
+const OFFLINE = process.argv.includes("--snapshot");
+const LIMIT_ARG = (() => {
+  const index = process.argv.indexOf("--limit");
+  const parsed = index >= 0 ? Number(process.argv[index + 1]) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+})();
 
-const SOURCES = [
-  { name: "otakudesu", url: "https://otakudesu.host/jadwal-rilis/" },
-  { name: "kuronime", url: "https://kuronime.sbs/jadwal-rilis/" },
-];
+const ANILIST_URL = "https://graphql.anilist.co";
+const PAGE_SIZE = 50;
+const MAX_PAGES = 120;
+const WINDOW_SECONDS = 8 * 24 * 3600;
+const WIB_OFFSET_SECONDS = 7 * 3600;
+const SEARCH_DELAY_MS = 900;
 
-interface Entry {
+interface AnimeRow {
+  id: string;
+  titles: string[];
+  year: number | null;
+  airingDay: number | null;
+  airingTime: string | null;
+}
+
+interface ScheduleEntry {
   day: number;
-  title: string;
-  url: string;
-}
-
-function decodeEntities(input: string): string {
-  return input
-    .replace(/&#0?39;|&apos;|&#8217;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#(x[0-9a-f]+|\d+);/gi, (match, code: string) => {
-      const value = code[0] === "x" || code[0] === "X" ? Number.parseInt(code.slice(1), 16) : Number.parseInt(code, 10);
-      return Number.isFinite(value) ? String.fromCodePoint(value) : match;
-    })
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function stripTags(input: string): string {
-  return decodeEntities(input.replace(/<[^>]*>/g, " "));
-}
-
-function urlKey(value: string): string {
-  try {
-    const url = new URL(value, "https://example.invalid");
-    const host = url.hostname.toLowerCase().replace(/^www\./, "");
-    const path = url.pathname.toLowerCase().replace(/\/+$/, "");
-    return `${host}${path}`;
-  } catch {
-    return value.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
-  }
+  time: string;
+  titles: string[];
 }
 
 function titleKey(value: string): string {
   return value
     .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/\bsub\s*indo\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-async function fetchHtml(url: string): Promise<string> {
-  const response = await fetch(url, {
-    headers: {
-      "user-agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-      accept: "text/html,application/xhtml+xml",
-      "accept-language": "id-ID,id;q=0.9,en;q=0.8",
-    },
-    signal: AbortSignal.timeout(45_000),
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} ${url}`);
-  return response.text();
+function wibParts(epochSeconds: number): { day: number; time: string } {
+  const date = new Date((epochSeconds + WIB_OFFSET_SECONDS) * 1000);
+  const weekday = date.getUTCDay(); // 0=Minggu .. 6=Sabtu
+  const day = (weekday + 6) % 7; // 0=Senin .. 6=Minggu
+  const time = `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+  return { day, time };
 }
 
-function parseAnchors(section: string, base: string, day: number, out: Entry[]): void {
-  const anchorRe = /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = anchorRe.exec(section))) {
-    const href = match[1];
-    if (!/\/anime\//i.test(href)) continue;
-    const title = stripTags(match[2]) || decodeEntities(/aria-label="([^"]*)"/i.exec(match[0])?.[1] ?? "");
-    if (!title) continue;
-    let absolute: string;
-    try {
-      absolute = new URL(href, base).toString();
-    } catch {
+async function anilist<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const response = await fetch(ANILIST_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (response.status === 429) {
+      const wait = Number(response.headers.get("retry-after") ?? 20);
+      await new Promise((resolve) => setTimeout(resolve, Math.max(5, wait) * 1000));
       continue;
     }
-    out.push({ day, title, url: absolute });
+    if (!response.ok) throw new Error(`AniList HTTP ${response.status}`);
+    const payload = (await response.json()) as { data?: T; errors?: { message: string }[] };
+    if (payload.errors?.length) throw new Error(payload.errors.map((item) => item.message).join("; "));
+    if (!payload.data) throw new Error("AniList response kosong");
+    return payload.data;
+  }
+  throw new Error("AniList terlalu banyak 429");
+}
+
+const SCHEDULE_QUERY = `
+query ($page: Int, $from: Int, $to: Int) {
+  Page(page: $page, perPage: ${PAGE_SIZE}) {
+    pageInfo { hasNextPage }
+    airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
+      airingAt
+      mediaId
+      media {
+        type
+        title { romaji english native }
+        synonyms
+      }
+    }
+  }
+}`;
+
+async function fetchSchedule(): Promise<ScheduleEntry[]> {
+  const now = Math.floor(Date.now() / 1000);
+  const entries: ScheduleEntry[] = [];
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const data = await anilist<{
+      Page: {
+        pageInfo: { hasNextPage: boolean };
+        airingSchedules: {
+          airingAt: number;
+          media: {
+            type: string;
+            title: { romaji: string | null; english: string | null; native: string | null };
+            synonyms: string[] | null;
+          } | null;
+        }[];
+      };
+    }>(SCHEDULE_QUERY, { page, from: now, to: now + WINDOW_SECONDS });
+    for (const schedule of data.Page.airingSchedules) {
+      if (!schedule.media || schedule.media.type !== "ANIME") continue;
+      const titles = [
+        schedule.media.title.romaji,
+        schedule.media.title.english,
+        schedule.media.title.native,
+        ...(schedule.media.synonyms ?? []),
+      ].filter((value): value is string => Boolean(value));
+      const { day, time } = wibParts(schedule.airingAt);
+      entries.push({ day, time, titles });
+    }
+    if (!data.Page.pageInfo.hasNextPage) break;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+  return entries;
+}
+
+const SEARCH_QUERY = `
+query ($search: String) {
+  Media(search: $search, type: ANIME) {
+    id
+    title { romaji english native }
+    startDate { year }
+    nextAiringEpisode { airingAt episode }
+  }
+}`;
+
+async function searchNextAiring(
+  title: string,
+): Promise<{ airingAt: number; startYear: number | null } | null> {
+  try {
+    const data = await anilist<{
+      Media: {
+        startDate: { year: number | null } | null;
+        nextAiringEpisode: { airingAt: number } | null;
+      } | null;
+    }>(SEARCH_QUERY, { search: title });
+    const next = data.Media?.nextAiringEpisode;
+    if (!next) return null;
+    return { airingAt: next.airingAt, startYear: data.Media?.startDate?.year ?? null };
+  } catch {
+    return null;
   }
 }
 
-function parseOtakudesu(html: string): Entry[] {
-  const out: Entry[] = [];
-  const headingRe = /<h[1-6][^>]*>\s*(Senin|Selasa|Rabu|Kamis|Jumat|Sabtu|Minggu)\s*<\/h[1-6]>/gi;
-  const headings: { day: number; start: number; end: number }[] = [];
-  let match: RegExpExecArray | null;
-  while ((match = headingRe.exec(html))) {
-    const day = DAY_INDEX.get(match[1].toLowerCase());
-    if (day === undefined) continue;
-    headings.push({ day, start: match.index, end: match.index + match[0].length });
+async function loadFromSnapshot(): Promise<AnimeRow[]> {
+  const base = "https://raw.githubusercontent.com/yasszz0909-ai/AnimeData/snapshot";
+  const manifest = (await (await fetch(`${base}/manifest.json`)).json()) as {
+    catalogFiles: string[];
+  };
+  const rows: AnimeRow[] = [];
+  for (const file of manifest.catalogFiles) {
+    const items = (await (await fetch(`${base}/${file}`)).json()) as {
+      id: string;
+      title: string;
+      titleAlt: string | null;
+      year: number | null;
+      publicationStatus: string;
+      sourceStatus: string;
+      airingDay?: number | null;
+      airingTime?: string | null;
+    }[];
+    for (const item of items) {
+      if (item.publicationStatus === "HIDDEN") continue;
+      if (item.sourceStatus !== "ONGOING") continue;
+      rows.push({
+        id: item.id,
+        titles: [item.title, item.titleAlt ?? ""].filter(Boolean),
+        year: item.year,
+        airingDay: item.airingDay ?? null,
+        airingTime: item.airingTime ?? null,
+      });
+    }
   }
-  for (let index = 0; index < headings.length; index += 1) {
-    const current = headings[index];
-    const next = headings[index + 1];
-    const section = html.slice(current.end, next ? next.start : html.length);
-    parseAnchors(section, "https://otakudesu.host/", current.day, out);
-  }
-  return out;
+  return rows;
 }
 
-function parseKuronime(html: string): Entry[] {
-  const out: Entry[] = [];
-  // Section per hari: <section ... aria-labelledby="schedule-Monday"> ... <h2 id="schedule-Monday">Senin</h2>
-  const sectionRe = /<section\b[^>]*aria-labelledby="schedule-[A-Za-z]+"[\s\S]*?<\/section>/gi;
-  const idToDay = new Map([
-    ["monday", 0],
-    ["tuesday", 1],
-    ["wednesday", 2],
-    ["thursday", 3],
-    ["friday", 4],
-    ["saturday", 5],
-    ["sunday", 6],
-  ]);
-  let match: RegExpExecArray | null;
-  while ((match = sectionRe.exec(html))) {
-    const section = match[0];
-    const id = /aria-labelledby="schedule-([A-Za-z]+)"/i.exec(section)?.[1]?.toLowerCase();
-    const day = id ? idToDay.get(id) : undefined;
-    if (day === undefined) continue;
-    parseAnchors(section, "https://kuronime.sbs/", day, out);
-  }
-  return out;
+async function loadFromDatabase(): Promise<AnimeRow[]> {
+  const client = createAnimeHubTursoClient();
+  await ensureTursoSchema(client);
+  const result = await client.execute(
+    `SELECT id, title, title_alt, year, airing_day, airing_time
+       FROM anime
+      WHERE publication_status IN ('PLAYABLE','COMING_SOON')
+        AND source_status = 'ONGOING'`,
+  );
+  client.close();
+  return result.rows.map((row) => ({
+    id: String(row.id),
+    titles: [row.title ? String(row.title) : "", row.title_alt ? String(row.title_alt) : ""].filter(Boolean),
+    year: row.year === null || row.year === undefined ? null : Number(row.year),
+    airingDay: row.airing_day === null || row.airing_day === undefined ? null : Number(row.airing_day),
+    airingTime: row.airing_time ? String(row.airing_time) : null,
+  }));
 }
 
 async function main(): Promise<void> {
-  const client = createAnimeHubTursoClient();
-  await ensureTursoSchema(client);
+  const candidates = OFFLINE ? await loadFromSnapshot() : await loadFromDatabase();
+  console.log(`kandidat anime tayang: ${candidates.length}`);
 
-  if (DUMP) {
-    const sample = await client.execute("SELECT page_url FROM anime_sources LIMIT 5");
-    console.log("contoh page_url:", sample.rows.map((row) => String(row.page_url)));
-  }
-
-  const entries: Entry[] = [];
-  const sourceReport: Record<string, { entries: number; error?: string }> = {};
-  for (const source of SOURCES) {
-    try {
-      const html = await fetchHtml(source.url);
-      const parsed = source.name === "otakudesu" ? parseOtakudesu(html) : parseKuronime(html);
-      entries.push(...parsed);
-      sourceReport[source.name] = { entries: parsed.length };
-    } catch (error) {
-      sourceReport[source.name] = { entries: 0, error: String(error) };
-    }
-  }
-  console.log("sumber:", JSON.stringify(sourceReport));
-
-  // Map page_url & judul -> anime_id
-  const sources = await client.execute(
-    "SELECT anime_id, page_url FROM anime_sources",
-  );
-  const byUrl = new Map<string, string>();
-  for (const row of sources.rows) {
-    const url = row.page_url ? urlKey(String(row.page_url)) : "";
-    if (url) byUrl.set(url, String(row.anime_id));
-  }
-
-  const animeRows = await client.execute(
-    "SELECT id, title, title_alt, airing_day FROM anime",
-  );
-  const byTitle = new Map<string, string>();
-  const currentDay = new Map<string, number | null>();
-  for (const row of animeRows.rows) {
-    const id = String(row.id);
-    currentDay.set(id, row.airing_day === null || row.airing_day === undefined ? null : Number(row.airing_day));
-    for (const raw of [row.title, row.title_alt]) {
-      const key = raw ? titleKey(String(raw)) : "";
-      if (key && !byTitle.has(key)) byTitle.set(key, id);
+  const byTitle = new Map<string, AnimeRow>();
+  const byId = new Map<string, AnimeRow>();
+  for (const anime of candidates) {
+    byId.set(anime.id, anime);
+    for (const title of anime.titles) {
+      const key = titleKey(title);
+      if (key && !byTitle.has(key)) byTitle.set(key, anime);
     }
   }
 
-  const matched = new Map<string, { day: number; via: string; title: string; url: string }>();
-  let unmatched = 0;
+  const entries = await fetchSchedule();
+  console.log(`entri jadwal AniList (8 hari): ${entries.length}`);
+
+  const matched = new Map<string, { day: number; time: string }>();
   for (const entry of entries) {
-    const id = byUrl.get(urlKey(entry.url)) ?? byTitle.get(titleKey(entry.title));
-    if (!id) {
-      unmatched += 1;
-      continue;
+    for (const title of entry.titles) {
+      const key = titleKey(title);
+      if (!key) continue;
+      const anime = byTitle.get(key);
+      if (anime && !matched.has(anime.id)) {
+        matched.set(anime.id, { day: entry.day, time: entry.time });
+        break;
+      }
     }
-    const existing = matched.get(id);
-    if (!existing) matched.set(id, { day: entry.day, via: "url", title: entry.title, url: entry.url });
-    void existing;
   }
+  console.log(`cocok dari sweep: ${matched.size}`);
 
-  const updates: { id: string; day: number }[] = [];
+  const searchTargets = candidates.filter((anime) => !matched.has(anime.id));
+  const maxSearches = LIMIT_ARG ?? searchTargets.length;
+  let searched = 0;
+  for (const anime of searchTargets.slice(0, maxSearches)) {
+    const title = anime.titles[0];
+    if (!title) continue;
+    searched += 1;
+    const next = await searchNextAiring(title);
+    if (next) {
+      // Hindari salah judul: tahun rilis tidak boleh berbeda jauh.
+      if (anime.year && next.startYear && Math.abs(anime.year - next.startYear) > 1) {
+        await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
+        continue;
+      }
+      const { day, time } = wibParts(next.airingAt);
+      matched.set(anime.id, { day, time });
+    }
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
+  }
+  console.log(`pencarian per judul: ${searched}, total cocok: ${matched.size}`);
+
+  const updates: { id: string; day: number; time: string }[] = [];
   for (const [id, info] of matched) {
-    if (currentDay.get(id) !== info.day) updates.push({ id, day: info.day });
+    const anime = byId.get(id);
+    if (!anime || anime.airingDay !== info.day || anime.airingTime !== info.time) {
+      updates.push({ id, day: info.day, time: info.time });
+    }
   }
 
-  console.log(`entri jadwal: ${entries.length}, cocok: ${matched.size}, tidak cocok: ${unmatched}, perlu update: ${updates.length}`);
+  console.log(`perlu update: ${updates.length}`);
   const perDay = new Map<number, number>();
   for (const info of matched.values()) perDay.set(info.day, (perDay.get(info.day) ?? 0) + 1);
-  console.log(
-    "per hari:",
-    DAY_NAMES.map((name, index) => `${name}=${perDay.get(index) ?? 0}`).join(" "),
-  );
+  console.log("per hari:", DAY_NAMES.map((name, index) => `${name}=${perDay.get(index) ?? 0}`).join(" "));
+  for (const [id, info] of Array.from(matched.entries()).slice(0, 5)) {
+    console.log(`  contoh: ${byId.get(id)?.titles[0] ?? id} -> ${DAY_NAMES[info.day]} ${info.time}`);
+  }
 
-  if (DRY) {
+  if (DRY || OFFLINE) {
     console.log("(dry-run, tidak ada perubahan ditulis)");
-    client.close();
     return;
   }
 
+  const client = createAnimeHubTursoClient();
+  await ensureTursoSchema(client);
   for (const update of updates) {
     await client.execute({
-      sql: "UPDATE anime SET airing_day = ? WHERE id = ?",
-      args: [update.day, update.id],
+      sql: "UPDATE anime SET airing_day = ?, airing_time = ? WHERE id = ?",
+      args: [update.day, update.time, update.id],
     });
   }
-  console.log(`selesai: ${updates.length} baris diperbarui`);
   client.close();
+  console.log(`selesai: ${updates.length} baris diperbarui`);
 }
 
 void main().catch((error) => {
