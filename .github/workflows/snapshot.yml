@@ -23,6 +23,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   snapshot:
@@ -89,5 +90,28 @@ jobs:
           git commit -q -m "snapshot: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push --force -q origin snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Penjaga rantai: kalau tidak ada run kolektor yang aktif/antre, picu
+      # satu. Ini membuat rantai otomatis pulih sendiri tanpa bergantung cron.
+      - name: Jaga rantai kolektor tetap hidup
+        if: ${{ github.event_name == 'workflow_run' }}
+        shell: bash
+        run: |
+          set +e
+          sleep 25
+          active=$(curl -s -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/collect-db.yml/runs?per_page=10" \
+            | jq '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | length')
+          echo "run kolektor aktif/antre: $active"
+          if [ "$active" = "0" ]; then
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/collect-db.yml/dispatches" \
+              -d '{"ref":"main"}')
+            echo "dispatch pengganti: HTTP $code"
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

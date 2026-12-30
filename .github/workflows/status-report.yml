@@ -5,6 +5,10 @@ name: AnimeData Status Report
 on:
   schedule:
     - cron: "15 */6 * * *"
+  # Segarkan laporan setiap snapshot selesai (snapshot dipicu rantai kolektor).
+  workflow_run:
+    workflows: ["AnimeHub Snapshot"]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
