@@ -301,6 +301,44 @@ export async function enqueueJob(
   return ensureJob(executor, args);
 }
 
+export async function latestDiscoveryPage(
+  executor: QueryExecutor,
+  args: { token: string; sourceKey: string; section: string },
+): Promise<{ page: number; status: string } | null> {
+  assertCollectorToken(args.token);
+  const result = await executor.execute({
+    sql: `SELECT CAST(json_extract(payload, '$.page') AS INTEGER) AS page, status
+      FROM jobs
+      WHERE type = 'discover' AND source_key = ?
+        AND json_extract(payload, '$.section') = ?
+      ORDER BY page DESC
+      LIMIT 1`,
+    args: [args.sourceKey, args.section],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return { page: Number(row.page), status: String(row.status) };
+}
+
+export async function requeueDiscoveryPage(
+  executor: QueryExecutor,
+  args: { token: string; sourceKey: string; section: string; page: number },
+): Promise<boolean> {
+  assertCollectorToken(args.token);
+  const now = Date.now();
+  const result = await executor.execute({
+    sql: `UPDATE jobs
+        SET status = 'QUEUED', attempts = 0, next_run_at = ?, lease_owner = NULL,
+            lease_until = NULL, last_error = NULL, updated_at = ?
+      WHERE type = 'discover' AND source_key = ?
+        AND json_extract(payload, '$.section') = ?
+        AND CAST(json_extract(payload, '$.page') AS INTEGER) = ?
+        AND status = 'FAILED'`,
+    args: [now, now, args.sourceKey, args.section, args.page],
+  });
+  return result.rowsAffected > 0;
+}
+
 export async function claimJobs(
   executor: QueryExecutor,
   args: {
@@ -332,23 +370,25 @@ export async function claimJobs(
     FROM jobs
     WHERE status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?${sourceFilter}
     UNION ALL
-    -- Verify jobs for titles that are not public yet come before everything
-    -- else: one verified episode is enough to publish a title, so this is the
-    -- fastest route from "hidden" to "PLAYABLE" for the whole catalog.
+    -- One cheap detail fetch unlocks a whole episode list, and discovery
+    -- grows the catalog, so both come before the expensive verify backlog.
+    SELECT id, 1, next_run_at
+    FROM jobs
+    WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}
+    UNION ALL
+    SELECT id, 2, next_run_at
+    FROM jobs
+    WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}
+    UNION ALL
+    -- Verify jobs for titles that are not public yet: one verified episode is
+    -- enough to publish a title, so these precede re-verification of public
+    -- titles that already play.
     SELECT j.id,
-           CASE WHEN a.publication_status = 'PLAYABLE' THEN 4 ELSE 1 END AS priority,
+           CASE WHEN a.publication_status = 'PLAYABLE' THEN 4 ELSE 3 END AS priority,
            j.next_run_at AS sort_key
     FROM jobs j
     LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
     WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}
-    UNION ALL
-    SELECT id, 2, next_run_at
-    FROM jobs
-    WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}
-    UNION ALL
-    SELECT id, 3, next_run_at
-    FROM jobs
-    WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}
   ), picked AS (
     SELECT id FROM candidates
     ORDER BY priority ASC, sort_key ASC, id ASC

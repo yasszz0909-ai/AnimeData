@@ -96,6 +96,45 @@ async function seedInitialJobs() {
   }
 }
 
+async function resumeStalledDiscovery() {
+  for (const sourceKey of SUPPORTED_SOURCE_KEYS) {
+    if (!isSourceAllowed(sourceKey)) continue;
+    for (const section of ["ongoing", "completed"] as SourceSection[]) {
+      const latest = await store.latestDiscoveryPage({ sourceKey, section });
+      if (!latest) continue;
+
+      // A page that failed while this source was temporarily blocked stops the
+      // whole chain (the next page is only queued after a page succeeds).
+      if (latest.status === "FAILED") {
+        const requeued = await store.requeueDiscoveryPage({
+          sourceKey,
+          section,
+          page: latest.page,
+        });
+        if (requeued) {
+          console.log(
+            `Lanjutkan discovery ${sourceKey} ${section} halaman ${latest.page}`,
+          );
+        }
+      }
+
+      const nextPage = latest.page + 1;
+      if (nextPage > MAX_DISCOVERY_PAGE) continue;
+      const result = (await store.enqueueJob({
+        sourceKey,
+        type: "discover",
+        dedupeKey: `discover:${sourceKey}:${section}:${nextPage}`,
+        payload: { section, page: nextPage },
+      })) as { created?: boolean } | undefined;
+      if (result?.created) {
+        console.log(
+          `Antre discovery ${sourceKey} ${section} halaman ${nextPage}`,
+        );
+      }
+    }
+  }
+}
+
 async function enqueueNextPage(
   sourceKey: string,
   section: SourceSection,
@@ -298,6 +337,7 @@ async function main() {
   // Starting the workflow is enough to begin the crawl. Dedupe keys make this
   // safe even when the workflow is triggered repeatedly.
   await seedInitialJobs();
+  await resumeStalledDiscovery();
 
   const runSlot = async (slot: number) => {
     const slotWorkerId = `${workerId}-${slot}`;

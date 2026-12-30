@@ -45,6 +45,15 @@ export interface WorkerStore {
     publicationStatus: turso.PublicationStatus;
     blocked?: boolean;
   }>;
+  latestDiscoveryPage(args: {
+    sourceKey: string;
+    section: string;
+  }): Promise<{ page: number; status: string } | null>;
+  requeueDiscoveryPage(args: {
+    sourceKey: string;
+    section: string;
+    page: number;
+  }): Promise<boolean>;
   claimJobs(args: {
     workerId: string;
     limit?: number;
@@ -180,6 +189,16 @@ function createTursoStore(collectorToken: string): WorkerStore {
     async saveStream(args) {
       return withWrite((tx) =>
         turso.saveStream(tx, { token: collectorToken, ...args }),
+      );
+    },
+    async latestDiscoveryPage(args) {
+      return withWrite((tx) =>
+        turso.latestDiscoveryPage(tx, { token: collectorToken, ...args }),
+      );
+    },
+    async requeueDiscoveryPage(args) {
+      return withWrite((tx) =>
+        turso.requeueDiscoveryPage(tx, { token: collectorToken, ...args }),
       );
     },
     async claimJobs(args) {
