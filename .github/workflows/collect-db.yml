@@ -106,7 +106,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Antrekan ulang stream kedaluwarsa
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+          REFRESH_LIMIT: "300"
+        run: |
+          set +e
+          npx tsx scripts/refresh-expired-streams.ts --apply
+
       - name: Jalankan worker
+        id: worker
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
@@ -125,7 +137,9 @@ jobs:
         run: |
           set +e
           npx tsx src/worker.ts
-          echo "worker exit code: $?"
+          code=$?
+          echo "worker exit code: $code"
+          if [ "$code" -ne 0 ]; then echo "worker_failed=1" >> "$GITHUB_OUTPUT"; else echo "worker_failed=0" >> "$GITHUB_OUTPUT"; fi
 
       - name: Simpan database ke branch db-backup
         if: always()
@@ -154,3 +168,21 @@ jobs:
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/collect-db.yml/dispatches" \
             -d '{"ref":"main"}')
           echo "dispatch run berikutnya: HTTP $code"
+
+      # Beri tahu pemilik repo bila worker gagal, tanpa membanjiri issue:
+      # cukup satu issue terbuka sampai ditutup manual.
+      - name: Laporkan worker gagal lewat issue
+        if: always() && steps.worker.outputs.worker_failed == '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          existing=$(gh issue list --state open --limit 50 --json title --jq '.[].title')
+          if echo "$existing" | grep -qx "Kolektor AnimeData gagal"; then
+            echo "issue kegagalan sudah terbuka"
+          else
+            gh issue create \
+              --title "Kolektor AnimeData gagal" \
+              --body "Worker gagal pada run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} ($(date -u +%Y-%m-%dT%H:%M:%SZ)). Cek log langkah 'Jalankan worker'." || true
+          fi
