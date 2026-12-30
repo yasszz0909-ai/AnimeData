@@ -22,3 +22,15 @@ jobs:
           done
           echo "--- isi halaman otakudesu (600 byte pertama) ---"
           curl -s -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" https://otakudesu.host/ | head -c 600
+
+      - name: Uji relay publik
+        shell: bash
+        run: |
+          for target in https://otakudesu.host/ https://kuronime.sbs/ https://v21.kuramanime.bet/ https://samehadaku.li/; do
+            enc=$(node -e "console.log(encodeURIComponent(process.argv[1]))" "$target")
+            echo "== $target"
+            curl -s -m 30 -o /tmp/a.html -w "allorigins %{http_code} size=%{size_download}\n" "https://api.allorigins.win/raw?url=$enc"
+            head -c 120 /tmp/a.html; echo
+            curl -s -m 30 -o /tmp/b.html -w "codetabs   %{http_code} size=%{size_download}\n" "https://api.codetabs.com/v1/proxy?quest=$enc"
+            head -c 120 /tmp/b.html; echo
+          done
