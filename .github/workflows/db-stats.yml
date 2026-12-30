@@ -40,6 +40,10 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
         run: |
           set -euo pipefail
+          echo "=== total status katalog ==="
+          npx tsx scripts/db-query.ts "SELECT publication_status, COUNT(*) AS n FROM anime GROUP BY publication_status"
+          echo "=== antrean ==="
+          npx tsx scripts/db-query.ts "SELECT type, status, COUNT(*) AS n FROM jobs GROUP BY type, status ORDER BY n DESC LIMIT 12"
           echo "=== per sumber ==="
           npx tsx scripts/db-query.ts "SELECT s.source_key, COUNT(DISTINCT s.anime_id) AS total, COUNT(DISTINCT CASE WHEN a.publication_status='PLAYABLE' THEN a.id END) AS playable, COUNT(DISTINCT CASE WHEN a.publication_status='HIDDEN' THEN a.id END) AS hidden FROM anime_sources s JOIN anime a ON a.id=s.anime_id GROUP BY s.source_key ORDER BY total DESC"
           echo "=== gabungan samehadaku + oploverz ==="
