@@ -55,6 +55,13 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
         run: npx tsx scripts/enrich-metadata.ts data/anime-offline-database.json
 
+      - name: Hitung ulang status publikasi
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: npx tsx scripts/recompute-publications-turso.ts
+
       - name: Simpan database ke branch db-backup
         shell: bash
         run: |
