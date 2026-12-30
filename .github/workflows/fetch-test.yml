@@ -4,43 +4,28 @@ on:
   workflow_dispatch:
 
 jobs:
-  relays:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Uji relay tambahan
-        shell: bash
-        run: |
-          set +e
-          for base in \
-            "https://test.cors.workers.dev/?https://otakudesu.host/" \
-            "https://api.cors.lol/?url=https://otakudesu.host/" \
-            "https://cors.eu.org/https://otakudesu.host/" \
-            "https://whateverorigin.org/get?url=https%3A%2F%2Fotakudesu.host%2F" \
-            "https://otakudesu-host.translate.goog/?_x_tr_sl=id&_x_tr_tl=en&_x_tr_hl=en" \
-            "https://kuronime-sbs.translate.goog/?_x_tr_sl=id&_x_tr_tl=en&_x_tr_hl=en" ; do
-            echo "== $base"
-            curl -s -L -m 30 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -o /tmp/r.html -w "http=%{http_code} size=%{size_download}\n" "$base"
-            grep -io "<title>[^<]*" /tmp/r.html | head -1
-          done
-
-  playwright:
+  proxy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Pasang Playwright
-        run: |
-          npm i playwright@latest --no-audit --no-fund
-          npx playwright install --with-deps chromium
-
-      - name: Buka situs dengan browser headless
+      - name: Uji proxy publik untuk sumber
         shell: bash
-        run: xvfb-run -a env HEADLESS=0 node scripts/pw-probe.mjs
+        run: |
+          set +e
+          curl -sL -m 30 https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt -o /tmp/proxies.txt
+          wc -l /tmp/proxies.txt
+          head -400 /tmp/proxies.txt > /tmp/p.txt
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          test_one() {
+            p="$1"; u="$2"
+            c=$(curl -s -o /dev/null -w "%{http_code}" -m 8 -x "http://$p" -A "$UA" "$u" 2>/dev/null)
+            if [ "$c" = "200" ]; then echo "OK $p $u"; fi
+          }
+          export -f test_one
+          export UA
+          cat /tmp/p.txt | xargs -P 40 -I{} bash -c 'test_one "$@"' _ {} "https://otakudesu.host/" | head -20
+          echo "--- kuronime ---"
+          cat /tmp/p.txt | head -200 | xargs -P 40 -I{} bash -c 'test_one "$@"' _ {} "https://kuronime.sbs/" | head -10
+          echo "--- kuramanime ---"
+          cat /tmp/p.txt | head -200 | xargs -P 40 -I{} bash -c 'test_one "$@"' _ {} "https://v21.kuramanime.bet/" | head -10
+          echo "selesai"
