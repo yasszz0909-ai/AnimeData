@@ -1,5 +1,5 @@
 import { SOURCE_MIN_DELAY_MS } from "./config";
-import { rotateProxy } from "./proxy";
+import { reportProxyResult, rotateProxy } from "./proxy";
 
 export class SourceRequestError extends Error {
   status: number | null;
@@ -38,11 +38,21 @@ function sleep(ms: number): Promise<void> {
 
 export class SourceHttpClient {
   private readonly minDelayMs: number;
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly lanes: Promise<unknown>[];
+  private readonly sourceKey: string;
+  private nextLane = 0;
   private cookies = new Map<string, string>();
 
-  constructor(minDelayMs = SOURCE_MIN_DELAY_MS) {
+  constructor(
+    minDelayMs = SOURCE_MIN_DELAY_MS,
+    lanes = Number(process.env.SOURCE_CONCURRENCY ?? 1),
+    sourceKey = "default"
+  ) {
     this.minDelayMs = minDelayMs;
+    this.sourceKey = sourceKey;
+    const count =
+      Number.isFinite(lanes) && lanes > 0 ? Math.min(8, Math.floor(lanes)) : 1;
+    this.lanes = Array.from({ length: count }, () => Promise.resolve());
   }
 
   /** Seed a session cookie the source expects before its first request. */
@@ -69,8 +79,10 @@ export class SourceHttpClient {
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task, task);
-    this.queue = run.then(
+    const lane = this.nextLane;
+    this.nextLane = (this.nextLane + 1) % this.lanes.length;
+    const run = this.lanes[lane].then(task, task);
+    this.lanes[lane] = run.then(
       () => undefined,
       () => undefined
     );
@@ -121,6 +133,7 @@ export class SourceHttpClient {
             if (!options.allowEmpty && !text.trim()) {
               throw new SourceRequestError("Respons sumber kosong", url, response.status);
             }
+            reportProxyResult(this.sourceKey, true);
             return text;
           } finally {
             clearTimeout(timer);
@@ -135,7 +148,8 @@ export class SourceHttpClient {
           error.status === null ||
           (error.status !== null && error.status >= 500);
         if (!retryable || attempt >= maxAttempts) break;
-        rotateProxy();
+        reportProxyResult(this.sourceKey, false);
+        rotateProxy(this.sourceKey, true);
 
         const status =
           error instanceof SourceRequestError ? error.status : null;

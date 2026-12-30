@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+﻿import * as cheerio from "cheerio";
 
 import { SAMEHADAKU_BASE_URL, STREAM_URL_TTL_MS } from "../config";
 import type {
@@ -70,7 +70,7 @@ function labelValue($: cheerio.CheerioAPI, label: string): string {
 
 export class SamehadakuAdapter implements AnimeSourceAdapter {
   source = "samehadaku";
-  private readonly client = new SourceHttpClient();
+  private readonly client = new SourceHttpClient(undefined, undefined, "samehadaku");
 
   async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
     const url =

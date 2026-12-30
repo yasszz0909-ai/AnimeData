@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+﻿import * as cheerio from "cheerio";
 
 import { KURONIME_BASE_URL, STREAM_URL_TTL_MS } from "../config";
 import type {
@@ -102,7 +102,7 @@ function genreNames(anime: KuronimeAnimeData | undefined): string[] {
 
 export class KuronimeAdapter implements AnimeSourceAdapter {
   source = "kuronime";
-  private readonly client = new SourceHttpClient();
+  private readonly client = new SourceHttpClient(undefined, undefined, "kuronime");
 
   async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
     const url = `${KURONIME_BASE_URL}/anime?page=${page}&status=${section}&sub=&order=update`;

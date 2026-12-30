@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+﻿import * as cheerio from "cheerio";
 
 import { OTAKUDESU_BASE_URL, STREAM_URL_TTL_MS } from "../config";
 import type {
@@ -199,7 +199,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
   private readonly baseUrl: string;
   private readonly client: SourceHttpClient;
 
-  constructor(baseUrl = OTAKUDESU_BASE_URL, client = new SourceHttpClient()) {
+  constructor(baseUrl = OTAKUDESU_BASE_URL, client = new SourceHttpClient(undefined, undefined, "otakudesu")) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.client = client;
   }

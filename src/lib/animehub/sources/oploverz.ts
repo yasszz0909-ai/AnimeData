@@ -1,4 +1,4 @@
-import * as cheerio from "cheerio";
+﻿import * as cheerio from "cheerio";
 
 import {
   OPLOVERZ_API_URL,
@@ -95,7 +95,7 @@ function mapEpisode(series: OploverzSeries, episode: OploverzEpisode): SourceEpi
 
 export class OploverzAdapter implements AnimeSourceAdapter {
   source = "oploverz";
-  private readonly client = new SourceHttpClient();
+  private readonly client = new SourceHttpClient(undefined, undefined, "oploverz");
 
   private async getJson<T>(url: string): Promise<T> {
     const text = await this.client.requestText(url, { headers: { accept: "application/json" } });

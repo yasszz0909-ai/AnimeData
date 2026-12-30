@@ -142,6 +142,7 @@ jobs:
           WORKER_CONCURRENCY: "24"
           MAX_DISCOVERY_PAGE: "1000"
           SOURCE_MIN_DELAY_MS: "400"
+          SOURCE_CONCURRENCY: "3"
           WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
           OTAKUDESU_BASE_URL: "https://otakudesu.fit"
           SAMEHADAKU_BASE_URL: "https://samehadaku.how"

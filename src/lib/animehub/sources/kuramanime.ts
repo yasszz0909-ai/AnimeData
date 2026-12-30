@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 import { createContext, runInContext } from "node:vm";
 
 import * as cheerio from "cheerio";
@@ -254,7 +254,7 @@ function redactUrls(message: string): string {
 
 export class KuramanimeAdapter implements AnimeSourceAdapter {
   source = "kuramanime";
-  private readonly client = new SourceHttpClient();
+  private readonly client = new SourceHttpClient(undefined, undefined, "kuramanime");
   private visitorId: string | null = null;
   private authorizationToken: { scriptUrl: string; value: string; expiresAt: number } | null = null;
 
@@ -311,7 +311,7 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
     const rawTitle =
       cleanText($(".anime__details__title h1, .anime__details__title h2, .anime__details__text h1, h1").first().text()) ||
       cleanText($("meta[property='og:title']").attr("content") ?? "");
-    const title = rawTitle.replace(/\s*[-–|]\s*Kuramanime\b.*$/i, "").trim();
+    const title = rawTitle.replace(/\s*[-â€“|]\s*Kuramanime\b.*$/i, "").trim();
     if (!title) throw new SourceRequestError("Judul anime Kuramanime tidak ditemukan", sourceUrl);
 
     const episodes: SourceEpisodeListItem[] = [];
