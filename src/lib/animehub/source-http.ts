@@ -1,4 +1,5 @@
 import { SOURCE_MIN_DELAY_MS } from "./config";
+import { rotateProxy } from "./proxy";
 
 export class SourceRequestError extends Error {
   status: number | null;
@@ -133,6 +134,7 @@ export class SourceHttpClient {
           error.status === null ||
           (error.status !== null && error.status >= 500);
         if (!retryable || attempt >= maxAttempts) break;
+        rotateProxy();
 
         const serverWait =
           error instanceof SourceRequestError && error.retryAfterMs !== null

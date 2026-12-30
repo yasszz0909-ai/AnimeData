@@ -42,6 +42,28 @@ jobs:
           gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
           ls -lh data/animehub.sqlite
 
+      - name: Cari proxy publik yang bisa menjangkau sumber
+        shell: bash
+        run: |
+          set +e
+          curl -sL -m 40 https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt -o /tmp/proxies.txt
+          head -600 /tmp/proxies.txt > /tmp/p.txt
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          test_proxy() {
+            p="$1"
+            for target in https://otakudesu.host/ https://kuronime.sbs/ https://v21.kuramanime.bet/; do
+              code=$(curl -s -o /dev/null -w "%{http_code}" -m 8 -x "http://$p" -A "$UA" "$target" 2>/dev/null)
+              echo "$p $code $target"
+            done
+          }
+          export -f test_proxy
+          export UA
+          cat /tmp/p.txt | xargs -P 80 -I{} bash -c 'test_proxy "$@"' _ {} > /tmp/proxy-results.txt 2>/dev/null
+          awk '$2 == 200 {print $1}' /tmp/proxy-results.txt | sort -u > /tmp/ok.txt
+          list=$(paste -sd, /tmp/ok.txt)
+          echo "proxy OK ($(wc -l < /tmp/ok.txt)): $list"
+          echo "ANIMEHUB_PROXY_LIST=$list" >> "$GITHUB_ENV"
+
       - name: Jalankan worker
         shell: bash
         env:
@@ -55,8 +77,7 @@ jobs:
           WORKER_CONCURRENCY: "5"
           MAX_DISCOVERY_PAGE: "1000"
           SOURCE_MIN_DELAY_MS: "1200"
-          # Runner GitHub hanya bisa menjangkau dua sumber ini (yang lain 403 Cloudflare)
-          WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz"
+          WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
         run: |
           set +e
           npx tsx src/worker.ts

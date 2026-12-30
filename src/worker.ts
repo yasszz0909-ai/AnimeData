@@ -5,6 +5,7 @@ import type { ClaimedJob } from "./lib/animehub/turso/backend";
 import type { SourceStatus } from "./lib/animehub/types";
 import { createWorkerStore } from "./lib/animehub/worker-store";
 import { createAdapter, SUPPORTED_SOURCE_KEYS } from "./sources";
+import { startProxyRotation } from "./lib/animehub/proxy";
 const MAX_ATTEMPTS = Number(process.env.WORKER_MAX_ATTEMPTS ?? 8);
 const MAX_JOBS = Number(process.env.WORKER_MAX_JOBS ?? 400);
 const MAX_RUNTIME_MS = Number(process.env.WORKER_MAX_RUNTIME_MS ?? 5.5 * 60 * 60 * 1000);
@@ -339,6 +340,7 @@ async function processJob(job: ClaimedJob) {
 
 async function main() {
   console.log(`Worker ${workerId} mulai concurrency=${CONCURRENCY}`);
+  startProxyRotation();
   let processed = 0;
   let failed = 0;
   let lastActivityAt = Date.now();
