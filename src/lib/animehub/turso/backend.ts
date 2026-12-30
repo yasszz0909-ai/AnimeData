@@ -362,6 +362,9 @@ export async function claimJobs(
   const sourceFilter = sourceKeys?.length
     ? ` AND source_key IN (${sourceKeys.map(() => "?").join(",")})`
     : "";
+  const sourceFilterJ = sourceKeys?.length
+    ? ` AND j.source_key IN (${sourceKeys.map(() => "?").join(",")})`
+    : "";
   const sourceArgs = sourceKeys?.length ? sourceKeys : [];
   const types = args.types
     ?.map((type) => type.trim())
@@ -407,7 +410,7 @@ export async function claimJobs(
     SELECT id, priority, sort_key, type
     FROM (
       SELECT j.id AS id,
-             CASE WHEN a.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
+             CASE WHEN j.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
              j.next_run_at AS sort_key,
              j.type AS type,
              json_extract(j.payload, '$.animeId') AS anime_id,
@@ -416,13 +419,14 @@ export async function claimJobs(
                ORDER BY j.next_run_at ASC, j.id ASC
              ) AS rn
       FROM (
-        SELECT id, next_run_at, type, payload
-        FROM jobs
-        WHERE status = 'QUEUED' AND type = 'verify' AND next_run_at <= ?${sourceFilter}
-        ORDER BY next_run_at ASC
-        LIMIT 3000
+        SELECT j.id, j.next_run_at, j.type, j.payload, a.publication_status AS publication_status
+        FROM jobs j
+        LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
+        WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}
+        ORDER BY CASE WHEN a.publication_status = 'PLAYABLE' THEN 1 ELSE 0 END,
+                 j.next_run_at ASC
+        LIMIT 1500
       ) j
-      LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
     ) v
     WHERE v.rn = 1
       AND NOT EXISTS (
