@@ -105,12 +105,25 @@ async function seedInitialJobs() {
   // Failed verification jobs are retryable when a host or an episode page is
   // temporarily unavailable. Requeue only after a cooldown, and only for
   // sources that this worker is allowed to access.
+  const allowedSources = SUPPORTED_SOURCE_KEYS.filter(isSourceAllowed);
   const requeued = await store.requeueFailedVerifications({
     olderThanMs: 6 * 60 * 60 * 1000,
-    sourceKeys: SUPPORTED_SOURCE_KEYS.filter(isSourceAllowed),
+    sourceKeys: allowedSources,
   });
   if (requeued?.requeued) {
     console.log(`Requeue ${requeued.requeued} verifikasi yang sebelumnya gagal`);
+  }
+
+  // Detail/discovery yang gagal karena 403 bisa dicoba lagi setelah sehari.
+  const requeuedCatalog = await store.requeueFailedVerifications({
+    olderThanMs: 24 * 60 * 60 * 1000,
+    sourceKeys: allowedSources,
+    types: ["detail", "discover"],
+  });
+  if (requeuedCatalog?.requeued) {
+    console.log(
+      `Requeue ${requeuedCatalog.requeued} job katalog yang sebelumnya gagal`,
+    );
   }
 }
 

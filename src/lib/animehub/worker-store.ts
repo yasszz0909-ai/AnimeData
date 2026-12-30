@@ -30,6 +30,7 @@ export interface WorkerStore {
   requeueFailedVerifications(args: {
     olderThanMs?: number;
     sourceKeys?: string[];
+    types?: ("discover" | "detail" | "verify")[];
   }): Promise<{ requeued: number }>;
   upsertDiscoveryBatch(args: {
     sourceKey: string;

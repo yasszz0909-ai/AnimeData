@@ -128,6 +128,27 @@ jobs:
           set +e
           npx tsx scripts/refresh-expired-streams.ts --apply
 
+      - name: Jadwalkan verifikasi ulang episode lama
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+          STALE_LIMIT: "200"
+          STALE_DAYS: "14"
+        run: |
+          set +e
+          npx tsx scripts/schedule-stale-verification.ts --apply
+
+      - name: Hitung ulang status publikasi
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/recompute-publications-turso.ts
+
       - name: Jalankan worker
         id: worker
         shell: bash

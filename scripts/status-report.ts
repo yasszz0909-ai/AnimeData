@@ -86,6 +86,30 @@ async function main() {
     LIMIT 20
   `);
 
+  const windowHours = 3;
+  const windowStart = Date.now() - windowHours * 60 * 60 * 1000;
+
+  const recentJobs = await rows(
+    `SELECT source_key, type, status, COUNT(*) AS n
+     FROM jobs
+     WHERE updated_at >= ?
+     GROUP BY source_key, type, status
+     ORDER BY source_key, type, status`,
+    [windowStart],
+  );
+
+  const sourceHealth = await rows(
+    `SELECT source_key,
+            SUM(CASE WHEN status = 'DONE' THEN 1 ELSE 0 END) AS done,
+            SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END) AS failed,
+            SUM(CASE WHEN status = 'QUEUED' AND COALESCE(last_error, '') <> '' THEN 1 ELSE 0 END) AS retrying
+     FROM jobs
+     WHERE updated_at >= ?
+     GROUP BY source_key
+     ORDER BY done DESC`,
+    [windowStart],
+  );
+
   const hiddenReasons = await rows(`
     SELECT
       CASE
@@ -93,7 +117,6 @@ async function main() {
         WHEN TRIM(COALESCE(a.title, '')) = '' OR TRIM(COALESCE(a.poster_url, '')) = '' THEN 'no title/poster'
         WHEN a.source_status = 'UPCOMING' THEN 'upcoming'
         WHEN TRIM(COALESCE(a.type, '')) = '' THEN 'no type'
-        WHEN a.source_status = 'COMPLETED' AND TRIM(COALESCE(a.synopsis, '')) = '' THEN 'no synopsis'
         WHEN NOT EXISTS (SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL) THEN 'no episodes'
         ELSE 'episodes not verified'
       END AS reason,
@@ -116,6 +139,9 @@ async function main() {
     episodesBySource,
     topEpisodeErrors,
     hiddenReasons,
+    windowHours,
+    recentJobs,
+    sourceHealth,
   };
 
   mkdirSync(dirname(outPath), { recursive: true });

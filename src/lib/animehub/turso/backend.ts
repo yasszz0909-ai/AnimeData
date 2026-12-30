@@ -155,7 +155,6 @@ async function recomputePublication(
           WHEN TRIM(COALESCE(title, '')) = '' OR TRIM(COALESCE(poster_url, '')) = '' THEN 'HIDDEN'
           WHEN source_status = 'UPCOMING' THEN 'COMING_SOON'
           WHEN TRIM(COALESCE(type, '')) = '' THEN 'HIDDEN'
-          WHEN source_status = 'COMPLETED' AND TRIM(COALESCE(synopsis, '')) = '' THEN 'HIDDEN'
           WHEN NOT EXISTS (
             SELECT 1 FROM episodes e
             WHERE e.anime_id = anime.id AND e.is_special = 0 AND e.number IS NOT NULL
@@ -394,6 +393,14 @@ export async function claimJobs(
       SELECT id, next_run_at, type
       FROM jobs
       WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}
+        AND NOT EXISTS (
+          SELECT 1 FROM anime_sources s
+          JOIN anime a ON a.id = s.anime_id
+          WHERE s.source_key = jobs.source_key
+            AND s.source_anime_key = json_extract(jobs.payload, '$.sourceAnimeKey')
+            AND a.publication_status = 'PLAYABLE'
+            AND a.source_status = 'COMPLETED'
+        )
       ORDER BY next_run_at ASC
       LIMIT ?
     )
@@ -520,6 +527,7 @@ export async function requeueFailedVerifications(
     token: string;
     olderThanMs?: number;
     sourceKeys?: string[];
+    types?: JobType[];
   },
 ): Promise<{ requeued: number }> {
   assertCollectorToken(args.token);
@@ -531,18 +539,21 @@ export async function requeueFailedVerifications(
     return { requeued: 0 };
   }
 
+  const types = args.types && args.types.length > 0 ? args.types : (["verify"] as JobType[]);
   const allowed = args.sourceKeys
     ? new Set(args.sourceKeys.map((value) => value.toLowerCase()))
     : null;
   const placeholders = allowed ? [...allowed].map(() => "?").join(",") : "";
+  const typePlaceholders = types.map(() => "?").join(",");
   const result = await executor.execute({
     sql: `UPDATE jobs
           SET status = 'QUEUED', attempts = 0, next_run_at = ?, updated_at = ?
-          WHERE status = 'FAILED' AND type = 'verify' AND updated_at <= ?
+          WHERE status = 'FAILED' AND type IN (${typePlaceholders}) AND updated_at <= ?
           ${allowed ? `AND LOWER(source_key) IN (${placeholders})` : ""}`,
     args: [
       now,
       now,
+      ...types,
       cutoff,
       ...(allowed ? [...allowed] : []),
     ],
@@ -964,7 +975,6 @@ export async function applyAnimeDetail(
           WHEN TRIM(COALESCE(title, '')) = '' OR TRIM(COALESCE(poster_url, '')) = '' THEN 'HIDDEN'
           WHEN source_status = 'UPCOMING' THEN 'COMING_SOON'
           WHEN TRIM(COALESCE(type, '')) = '' THEN 'HIDDEN'
-          WHEN source_status = 'COMPLETED' AND TRIM(COALESCE(synopsis, '')) = '' THEN 'HIDDEN'
           WHEN NOT EXISTS (
             SELECT 1 FROM episodes e
             WHERE e.anime_id = anime.id AND e.is_special = 0 AND e.number IS NOT NULL
@@ -1059,7 +1069,6 @@ function recomputeStatement(animeId: string, now: number): WriteStatement {
           WHEN TRIM(COALESCE(title, '')) = '' OR TRIM(COALESCE(poster_url, '')) = '' THEN 'HIDDEN'
           WHEN source_status = 'UPCOMING' THEN 'COMING_SOON'
           WHEN TRIM(COALESCE(type, '')) = '' THEN 'HIDDEN'
-          WHEN source_status = 'COMPLETED' AND TRIM(COALESCE(synopsis, '')) = '' THEN 'HIDDEN'
           WHEN NOT EXISTS (
             SELECT 1 FROM episodes e
             WHERE e.anime_id = anime.id AND e.is_special = 0 AND e.number IS NOT NULL
