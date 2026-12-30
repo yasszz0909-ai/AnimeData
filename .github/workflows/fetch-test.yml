@@ -11,6 +11,7 @@ jobs:
       - name: Cek akses kandidat situs
         shell: bash
         run: |
+          set +e
           for u in \
             https://otakudesu.host/ \
             https://samehadaku.li/ \
@@ -35,6 +36,6 @@ jobs:
             https://dn720004.ca.archive.org/ \
             https://www.sankavollerei.com/ \
             https://api.jikan.moe/v4/anime?page=1\&limit=1 ; do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -m 15 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u")
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 15 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u" || true)
             echo "$code  $u"
           done
