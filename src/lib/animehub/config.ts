@@ -1,4 +1,8 @@
-export const SOURCE_MIN_DELAY_MS = 1600;
+const sourceMinDelayEnv = Number(process.env.SOURCE_MIN_DELAY_MS ?? "");
+export const SOURCE_MIN_DELAY_MS =
+  Number.isFinite(sourceMinDelayEnv) && sourceMinDelayEnv >= 400
+    ? sourceMinDelayEnv
+    : 1600;
 export const TICK_BUDGET_MS = 240_000;
 export const TICK_LEASE_MS = 300_000;
 export const VERIFICATION_TIMEOUT_MS = 240_000;

@@ -370,21 +370,19 @@ export async function claimJobs(
     FROM jobs
     WHERE status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?${sourceFilter}
     UNION ALL
-    -- One cheap detail fetch unlocks a whole episode list, and discovery
-    -- grows the catalog, so both come before the expensive verify backlog.
+    -- Catalog growth (detail + discovery) and making hidden titles public
+    -- (verify) share the first tier so neither starves the other; verification
+    -- of titles that already play is the lower tier.
     SELECT id, 1, next_run_at
     FROM jobs
     WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}
     UNION ALL
-    SELECT id, 2, next_run_at
+    SELECT id, 1, next_run_at
     FROM jobs
     WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}
     UNION ALL
-    -- Verify jobs for titles that are not public yet: one verified episode is
-    -- enough to publish a title, so these precede re-verification of public
-    -- titles that already play.
     SELECT j.id,
-           CASE WHEN a.publication_status = 'PLAYABLE' THEN 4 ELSE 3 END AS priority,
+           CASE WHEN a.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
            j.next_run_at AS sort_key
     FROM jobs j
     LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
