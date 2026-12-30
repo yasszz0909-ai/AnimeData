@@ -50,3 +50,5 @@ for (const url of candidates) {
     );
   }
 }
+
+export {};
