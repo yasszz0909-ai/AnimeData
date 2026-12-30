@@ -55,7 +55,8 @@ jobs:
           WORKER_CONCURRENCY: "5"
           MAX_DISCOVERY_PAGE: "1000"
           SOURCE_MIN_DELAY_MS: "1200"
-          WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
+          # Runner GitHub hanya bisa menjangkau dua sumber ini (yang lain 403 Cloudflare)
+          WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz"
         run: |
           set +e
           npx tsx src/worker.ts
