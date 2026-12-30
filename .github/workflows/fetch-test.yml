@@ -8,29 +8,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Cek status akses sumber
+      - name: Cek akses kandidat situs
         shell: bash
         run: |
-          for u in https://otakudesu.host/ https://samehadaku.li/ https://kuronime.sbs/ https://v21.kuramanime.bet/ https://oploverz.xin/; do
-            echo "== $u"
-            curl -s -o /dev/null -w "plain %{http_code}\n" -m 20 "$u"
-            curl -s -o /dev/null -w "ua    %{http_code}\n" -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u"
-            curl -s -o /dev/null -w "full  %{http_code}\n" -m 20 \
-              -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
-              -H "Accept-Language: id-ID,id;q=0.9,en;q=0.8" \
-              -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u"
-          done
-          echo "--- isi halaman otakudesu (600 byte pertama) ---"
-          curl -s -m 20 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" https://otakudesu.host/ | head -c 600
-
-      - name: Uji relay publik
-        shell: bash
-        run: |
-          for target in https://otakudesu.host/ https://kuronime.sbs/ https://v21.kuramanime.bet/ https://samehadaku.li/; do
-            enc=$(node -e "console.log(encodeURIComponent(process.argv[1]))" "$target")
-            echo "== $target"
-            curl -s -m 30 -o /tmp/a.html -w "allorigins %{http_code} size=%{size_download}\n" "https://api.allorigins.win/raw?url=$enc"
-            head -c 120 /tmp/a.html; echo
-            curl -s -m 30 -o /tmp/b.html -w "codetabs   %{http_code} size=%{size_download}\n" "https://api.codetabs.com/v1/proxy?quest=$enc"
-            head -c 120 /tmp/b.html; echo
+          for u in \
+            https://otakudesu.host/ \
+            https://samehadaku.li/ \
+            https://kuronime.sbs/ \
+            https://v21.kuramanime.bet/ \
+            https://oploverz.xin/ \
+            https://anoboy.us/ \
+            https://anoboy.run/ \
+            https://anoboy.live/ \
+            https://otakudesu.cloud/ \
+            https://otakudesu.best/ \
+            https://kuronime.biz/ \
+            https://kuramanime.xyz/ \
+            https://samehadaku.email/ \
+            https://samehadaku.vip/ \
+            https://nontonanimeid.com/ \
+            https://oploverz.bz/ \
+            https://oploverz.live/ \
+            https://animesaku.com/ \
+            https://animekompi.web.id/ \
+            https://westanime.com/ \
+            https://dn720004.ca.archive.org/ \
+            https://www.sankavollerei.com/ \
+            https://api.jikan.moe/v4/anime?page=1\&limit=1 ; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -m 15 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "$u")
+            echo "$code  $u"
           done
