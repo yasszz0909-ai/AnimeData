@@ -73,8 +73,16 @@ interface VerifyPayload {
   sourceEpisodeUrl: string;
 }
 
-function retryDelayMs(attempts: number): number {
-  return Math.min(60 * 60 * 1000, 5 * 60 * 1000 * 2 ** Math.max(attempts - 1, 0));
+function retryDelayMs(attempts: number, message?: string): number {
+  const base = Math.min(
+    60 * 60 * 1000,
+    5 * 60 * 1000 * 2 ** Math.max(attempts - 1, 0)
+  );
+  // 403/429 atau sumber yang sedang dimatikan butuh jeda lebih panjang.
+  const blocked =
+    typeof message === "string" &&
+    /\((403|429)\)|dinonaktifkan sementara|belum tersedia/i.test(message);
+  return blocked ? Math.min(60 * 60 * 1000, base * 3) : base;
 }
 
 function errorMessage(error: unknown): string {
@@ -311,7 +319,9 @@ async function completeJob(
   lastError?: string
 ) {
   const nextRunAt =
-    status === "QUEUED" ? Date.now() + retryDelayMs(job.attempts) : undefined;
+    status === "QUEUED"
+      ? Date.now() + retryDelayMs(job.attempts, lastError)
+      : undefined;
   await store.completeJob({
     jobId: job.id,
     status,
@@ -327,7 +337,7 @@ async function markVerificationFailure(job: ClaimedJob, error: string) {
   await store.markVerificationFailure({
     episodeId: payload.episodeId,
     error,
-    nextVerificationAt: Date.now() + retryDelayMs(job.attempts),
+    nextVerificationAt: Date.now() + retryDelayMs(job.attempts, error),
   });
 }
 

@@ -131,15 +131,24 @@ export class SourceHttpClient {
         const retryable =
           !(error instanceof SourceRequestError) ||
           error.status === 429 ||
+          error.status === 403 ||
           error.status === null ||
           (error.status !== null && error.status >= 500);
         if (!retryable || attempt >= maxAttempts) break;
         rotateProxy();
 
-        const serverWait =
+        const status =
+          error instanceof SourceRequestError ? error.status : null;
+        const blocked = status === 403 || status === 429;
+        const baseWait =
           error instanceof SourceRequestError && error.retryAfterMs !== null
             ? Math.min(error.retryAfterMs, 30_000)
             : 1000 * 2 ** (attempt - 1);
+        // 403/429 berarti sumber sedang membatasi; beri jeda lebih panjang
+        // sebelum mencoba proxy lain.
+        const serverWait = blocked
+          ? Math.max(baseWait, 2_000 * attempt)
+          : baseWait;
         await sleep(serverWait);
       }
     }
