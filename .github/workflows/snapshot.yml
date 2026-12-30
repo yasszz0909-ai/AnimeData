@@ -39,10 +39,31 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Export snapshot
-        run: npx tsx scripts/export-snapshot.ts --out snapshot
+        id: export
+        shell: bash
+        run: |
+          set -o pipefail
+          npx tsx scripts/export-snapshot.ts --out snapshot 2>&1 | tee /tmp/snapshot-export.log
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+
+      - name: Publish export log on failure
+        if: steps.export.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/snapshot-debug
+          cp /tmp/snapshot-export.log /tmp/snapshot-debug/export.log
+          cd /tmp/snapshot-debug
+          git init -q -b snapshot-debug
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add export.log
+          git commit -q -m "debug: snapshot export failure log"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force -q origin snapshot-debug
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish snapshot branch
         run: |
