@@ -9,9 +9,9 @@ const rows = await client.execute(`
       WHEN TRIM(COALESCE(a.title, '')) = '' OR TRIM(COALESCE(a.poster_url, '')) = '' THEN 'no title/poster'
       WHEN a.source_status = 'UPCOMING' THEN 'upcoming'
       WHEN TRIM(COALESCE(a.type, '')) = '' THEN 'no type'
-      WHEN a.source_status = 'COMPLETED' AND TRIM(COALESCE(a.synopsis, '')) = '' THEN 'no synopsis'
       WHEN NOT EXISTS (SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL) THEN 'no regular episodes'
       WHEN EXISTS (SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL AND (e.number <> CAST(e.number AS INTEGER) OR e.number < 1)) THEN 'bad episode number'
+      WHEN NOT EXISTS (SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL AND e.status = 'VERIFIED') THEN 'episodes not verified'
       ELSE 'other'
     END AS reason,
     COUNT(*) AS n
