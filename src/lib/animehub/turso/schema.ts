@@ -7,7 +7,7 @@ import type { Client } from "@libsql/client";
  * Convex `_id` strings are preserved as primary keys so existing job payloads,
  * episode sources and stream references remain valid after the migration.
  */
-export const TURSO_SCHEMA_VERSION = "2026-12-30-animehub-v2";
+export const TURSO_SCHEMA_VERSION = "2026-12-31-animehub-v3";
 
 export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -232,6 +232,9 @@ const TURSO_COLUMN_MIGRATIONS: readonly {
     definition: "INTEGER NOT NULL DEFAULT 0",
   },
   { table: "anime", column: "last_viewed_at", definition: "INTEGER" },
+  { table: "anime", column: "airing_day", definition: "INTEGER" },
+  { table: "anime", column: "airing_time", definition: "TEXT" },
+  { table: "anime", column: "trailer_url", definition: "TEXT" },
 ];
 
 const POST_MIGRATION_STATEMENTS: readonly string[] = [

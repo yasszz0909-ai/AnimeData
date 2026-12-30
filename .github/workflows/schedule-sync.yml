@@ -1,0 +1,44 @@
+name: AnimeHub Schedule Sync
+
+# Mengisi kolom anime.airing_day dari halaman jadwal rilis situs sumber.
+# Jalan harian 01:30 WIB (18:30 UTC) supaya snapshot 06:00 WIB sudah memuatnya.
+on:
+  schedule:
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/sync-schedule.ts
+      - .github/workflows/schedule-sync.yml
+
+concurrency:
+  group: animehub-schedule-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync airing schedule
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Sync schedule
+        run: npx tsx scripts/sync-schedule.ts
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
