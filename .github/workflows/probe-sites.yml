@@ -1,0 +1,27 @@
+name: Probe Candidate Sites
+
+# Diagnostik: cek apakah calon sumber anime baru bisa dijangkau dari runner.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Uji domain kandidat
+        shell: bash
+        run: |
+          set +e
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          for u in \
+            https://otakudesu.cloud/ https://otakudesu.fit/ https://otakudesu.ltd/ \
+            https://v2.samehadaku.how/ https://samehadaku.how/ https://kuronime.net/ \
+            https://nontonanimeid.com/ https://anoboy.pet/ https://animekompi.web.id/ \
+            https://animepahe.ru/ https://hianime.to/ https://hianimez.to/ https://anix.to/ \
+            https://animesuge.to/ https://animekai.to/ https://animekisa.tv/ \
+            https://animeowl.net/ https://animeflv.net/ https://otakudesu.host/ ; do
+            code=$(curl -s -o /tmp/page -w "%{http_code}" -m 15 -L -A "$UA" "$u" 2>/dev/null)
+            title=$(grep -o -m1 '<title>[^<]*' /tmp/page 2>/dev/null | head -1 | cut -c8-70)
+            echo "$code | $u | $title"
+          done
