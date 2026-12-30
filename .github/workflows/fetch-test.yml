@@ -4,24 +4,43 @@ on:
   workflow_dispatch:
 
 jobs:
-  warp:
+  relays:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
-      - name: Pasang Cloudflare WARP
+      - name: Uji relay tambahan
         shell: bash
         run: |
           set +e
-          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
-          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ noble main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list
-          sudo apt-get update -qq
-          sudo apt-get install -y cloudflare-warp
-          warp-cli --accept-tos registration new
-          warp-cli --accept-tos connect
-          sleep 12
-          echo "--- trace ---"
-          curl -s -m 20 https://www.cloudflare.com/cdn-cgi/trace | grep -E 'warp|ip='
-          echo "--- sumber ---"
-          for u in https://otakudesu.host/ https://kuronime.sbs/ https://v21.kuramanime.bet/ https://samehadaku.li/ https://oploverz.xin/; do
-            echo "$(curl -s -o /dev/null -w '%{http_code}' -m 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' "$u")  $u"
+          for base in \
+            "https://test.cors.workers.dev/?https://otakudesu.host/" \
+            "https://api.cors.lol/?url=https://otakudesu.host/" \
+            "https://cors.eu.org/https://otakudesu.host/" \
+            "https://whateverorigin.org/get?url=https%3A%2F%2Fotakudesu.host%2F" \
+            "https://otakudesu-host.translate.goog/?_x_tr_sl=id&_x_tr_tl=en&_x_tr_hl=en" \
+            "https://kuronime-sbs.translate.goog/?_x_tr_sl=id&_x_tr_tl=en&_x_tr_hl=en" ; do
+            echo "== $base"
+            curl -s -L -m 30 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -o /tmp/r.html -w "http=%{http_code} size=%{size_download}\n" "$base"
+            grep -io "<title>[^<]*" /tmp/r.html | head -1
           done
+
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Pasang Playwright
+        run: |
+          npm i playwright@latest --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Buka situs dengan browser headless
+        shell: bash
+        run: node scripts/pw-probe.mjs
