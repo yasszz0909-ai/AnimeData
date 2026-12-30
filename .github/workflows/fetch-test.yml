@@ -43,4 +43,4 @@ jobs:
 
       - name: Buka situs dengan browser headless
         shell: bash
-        run: node scripts/pw-probe.mjs
+        run: xvfb-run -a env HEADLESS=0 node scripts/pw-probe.mjs

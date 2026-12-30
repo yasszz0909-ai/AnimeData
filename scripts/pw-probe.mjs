@@ -3,6 +3,7 @@ import { chromium } from "playwright";
 const targets = ["https://v21.kuramanime.bet/"];
 
 const browser = await chromium.launch({
+  headless: process.env.HEADLESS !== "0",
   args: ["--disable-blink-features=AutomationControlled"],
 });
 for (const url of targets) {
