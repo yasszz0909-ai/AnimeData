@@ -1,4 +1,4 @@
-import { ProxyAgent, setGlobalDispatcher } from "undici";
+import { ProxyAgent } from "undici";
 
 /**
  * Rotasi proxy untuk egress yang diblokir Cloudflare (sumber anime menolak
@@ -35,9 +35,21 @@ function useProxy(sourceKey: string, proxy: string): string {
     agent = new ProxyAgent(url);
     agents.set(url, agent);
   }
-  setGlobalDispatcher(agent);
   activeBySource.set(sourceKey, proxy);
   return proxy;
+}
+
+/**
+ * Dispatcher proxy untuk satu permintaan. Penting: jangan pakai
+ * setGlobalDispatcher — dispatcher global membuat semua sumber (termasuk yang
+ * bisa diakses langsung) ikut lewat proxy yang sama, dan rotasi satu sumber
+ * mengubah jalur permintaan sumber lain yang sedang berjalan.
+ */
+export function proxyDispatcherFor(sourceKey: string): ProxyAgent | null {
+  if (proxies.length === 0) return null;
+  const proxy = selectProxy(sourceKey, false);
+  if (!proxy) return null;
+  return agents.get(proxyUrl(proxy)) ?? null;
 }
 
 function selectProxy(sourceKey: string, skipActive: boolean): string | null {

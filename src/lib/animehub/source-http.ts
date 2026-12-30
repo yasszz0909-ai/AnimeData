@@ -1,5 +1,5 @@
 import { SOURCE_MIN_DELAY_MS } from "./config";
-import { reportProxyResult, rotateProxy } from "./proxy";
+import { proxyDispatcherFor, reportProxyResult, rotateProxy } from "./proxy";
 
 export class SourceRequestError extends Error {
   status: number | null;
@@ -108,10 +108,15 @@ export class SourceHttpClient {
           const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
           try {
             const sessionCookie = useSession ? this.cookieHeader() : null;
+            // Percobaan pertama selalu langsung: sumber yang tidak diblokir
+            // (samehadaku/oploverz) tidak perlu membayar latensi proxy. Baru
+            // setelah gagal, percobaan berikutnya memakai proxy bergiliran.
+            const dispatcher = attempt === 1 ? null : proxyDispatcherFor(this.sourceKey);
             const response = await fetch(url, {
               ...init,
               signal: controller.signal,
               redirect: "follow",
+              ...(dispatcher ? { dispatcher } : {}),
               headers: {
                 "user-agent":
                   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
@@ -119,7 +124,7 @@ export class SourceHttpClient {
                 ...(init.headers ?? {}),
                 ...(sessionCookie ? { cookie: sessionCookie } : {}),
               },
-            });
+            } as RequestInit);
             if (useSession) this.addCookies(response);
             if (!response.ok) {
               throw new SourceRequestError(

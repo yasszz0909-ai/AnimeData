@@ -387,13 +387,19 @@ async function main() {
     // Sebar awal tiap slot supaya 24 klaim tidak bertabrakan di saat yang sama.
     if (slot > 0) await new Promise((resolve) => setTimeout(resolve, slot * 120));
     const useRotation = SOURCE_ALLOWLIST.size === 0 && SOURCE_ROTATION.length > 1;
-    const jobTypes = JOB_TYPE_ALLOWLIST.size ? [...JOB_TYPE_ALLOWLIST] : undefined;
+    // Detail dan verify dirotasi bergantian. Tanpa ini antrean detail yang
+    // menumpuk (next_run_at paling lama) selalu menang klaim dan job verify
+    // tidak pernah terpanggil, sehingga judul tidak pernah jadi PLAYABLE.
+    const typeLanes: (string[] | undefined)[] = JOB_TYPE_ALLOWLIST.size
+      ? [[...JOB_TYPE_ALLOWLIST]]
+      : [["verify"], ["detail", "discover"]];
     let round = 0;
     while (
       processed + failed < MAX_JOBS &&
       Date.now() - startedAt < MAX_RUNTIME_MS
     ) {
       let jobs: ClaimedJob[] = [];
+      const laneType = typeLanes[(slot + round) % typeLanes.length];
       const preferredSource = useRotation
         ? [SOURCE_ROTATION[(slot + round) % SOURCE_ROTATION.length]]
         : SOURCE_ALLOWLIST.size
@@ -406,7 +412,7 @@ async function main() {
           limit: 1,
           leaseMs: LEASE_MS,
           sourceKeys: preferredSource,
-          types: jobTypes,
+          types: laneType,
         });
         if (jobs.length === 0 && useRotation) {
           // Sumber giliran kosong: ambil job apa pun supaya slot tidak diam.
@@ -414,7 +420,16 @@ async function main() {
             workerId: slotWorkerId,
             limit: 1,
             leaseMs: LEASE_MS,
-            types: jobTypes,
+            types: laneType,
+          });
+        }
+        if (jobs.length === 0 && !JOB_TYPE_ALLOWLIST.size) {
+          // Giliran tipe ini kosong: ambil tipe lain supaya slot tidak diam.
+          jobs = await store.claimJobs({
+            workerId: slotWorkerId,
+            limit: 1,
+            leaseMs: LEASE_MS,
+            sourceKeys: preferredSource,
           });
         }
       } catch (claimError) {
