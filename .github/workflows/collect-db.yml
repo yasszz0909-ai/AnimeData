@@ -47,7 +47,7 @@ jobs:
         run: |
           set +e
           curl -sL -m 40 https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt -o /tmp/proxies.txt
-          head -600 /tmp/proxies.txt > /tmp/p.txt
+          head -1200 /tmp/proxies.txt > /tmp/p.txt
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
           test_proxy() {
             p="$1"
@@ -74,9 +74,9 @@ jobs:
           WORKER_MAX_RUNTIME_MS: "3300000"
           WORKER_LEASE_MS: "900000"
           WORKER_MAX_ATTEMPTS: "8"
-          WORKER_CONCURRENCY: "5"
+          WORKER_CONCURRENCY: "8"
           MAX_DISCOVERY_PAGE: "1000"
-          SOURCE_MIN_DELAY_MS: "1200"
+          SOURCE_MIN_DELAY_MS: "800"
           WORKER_SOURCE_ALLOWLIST: "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
         run: |
           set +e
