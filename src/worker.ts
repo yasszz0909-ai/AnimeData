@@ -33,6 +33,13 @@ const JOB_TYPE_ALLOWLIST = new Set(
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean)
 );
+// Sebaran sumber: tanpa ini semua slot bisa memilih job dari satu sumber yang
+// sama (yang paling lama antrenya) sehingga sumber lain menganggur. Kosongkan
+// WORKER_SOURCE_ROTATION untuk mematikan fitur.
+const SOURCE_ROTATION = (process.env.WORKER_SOURCE_ROTATION ?? SUPPORTED_SOURCE_KEYS.join(","))
+  .split(",")
+  .map((value) => value.trim().toLowerCase())
+  .filter(Boolean);
 
 function isSourceAllowed(sourceKey: string) {
   return (
@@ -379,19 +386,37 @@ async function main() {
     const slotWorkerId = `${workerId}-${slot}`;
     // Sebar awal tiap slot supaya 24 klaim tidak bertabrakan di saat yang sama.
     if (slot > 0) await new Promise((resolve) => setTimeout(resolve, slot * 120));
+    const useRotation = SOURCE_ALLOWLIST.size === 0 && SOURCE_ROTATION.length > 1;
+    const jobTypes = JOB_TYPE_ALLOWLIST.size ? [...JOB_TYPE_ALLOWLIST] : undefined;
+    let round = 0;
     while (
       processed + failed < MAX_JOBS &&
       Date.now() - startedAt < MAX_RUNTIME_MS
     ) {
       let jobs: ClaimedJob[] = [];
+      const preferredSource = useRotation
+        ? [SOURCE_ROTATION[(slot + round) % SOURCE_ROTATION.length]]
+        : SOURCE_ALLOWLIST.size
+          ? [...SOURCE_ALLOWLIST]
+          : undefined;
+      round += 1;
       try {
         jobs = await store.claimJobs({
           workerId: slotWorkerId,
           limit: 1,
           leaseMs: LEASE_MS,
-          sourceKeys: SOURCE_ALLOWLIST.size ? [...SOURCE_ALLOWLIST] : undefined,
-          types: JOB_TYPE_ALLOWLIST.size ? [...JOB_TYPE_ALLOWLIST] : undefined,
+          sourceKeys: preferredSource,
+          types: jobTypes,
         });
+        if (jobs.length === 0 && useRotation) {
+          // Sumber giliran kosong: ambil job apa pun supaya slot tidak diam.
+          jobs = await store.claimJobs({
+            workerId: slotWorkerId,
+            limit: 1,
+            leaseMs: LEASE_MS,
+            types: jobTypes,
+          });
+        }
       } catch (claimError) {
         console.error(`Klaim job gagal (slot ${slot}): ${errorMessage(claimError)}`);
         await new Promise((resolve) => setTimeout(resolve, 2_000 + Math.random() * 2_000));
