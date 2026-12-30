@@ -347,6 +347,7 @@ export async function claimJobs(
     limit?: number;
     leaseMs?: number;
     sourceKeys?: string[];
+    types?: string[];
   },
 ): Promise<ClaimedJob[]> {
   assertCollectorToken(args.token);
@@ -365,30 +366,38 @@ export async function claimJobs(
     ? ` AND j.source_key IN (${sourceKeys.map(() => "?").join(",")})`
     : "";
   const sourceArgs = sourceKeys?.length ? sourceKeys : [];
+  const types = args.types
+    ?.map((type) => type.trim())
+    .filter(Boolean);
+  const typeFilter = types?.length
+    ? ` WHERE type IN (${types.map(() => "?").join(",")})`
+    : "";
+  const typeArgs = types?.length ? types : [];
   const sql = `WITH candidates AS (
-    SELECT id, 0 AS priority, COALESCE(lease_until, 0) AS sort_key
+    SELECT id, 0 AS priority, COALESCE(lease_until, 0) AS sort_key, type
     FROM jobs
     WHERE status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?${sourceFilter}
     UNION ALL
     -- Catalog growth (detail + discovery) and making hidden titles public
     -- (verify) share the first tier so neither starves the other; verification
     -- of titles that already play is the lower tier.
-    SELECT id, 1, next_run_at
+    SELECT id, 1, next_run_at, type
     FROM jobs
     WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}
     UNION ALL
-    SELECT id, 1, next_run_at
+    SELECT id, 1, next_run_at, type
     FROM jobs
     WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}
     UNION ALL
     SELECT j.id,
            CASE WHEN a.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
-           j.next_run_at AS sort_key
+           j.next_run_at AS sort_key,
+           j.type
     FROM jobs j
     LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
     WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}
   ), picked AS (
-    SELECT id FROM candidates
+    SELECT id FROM candidates${typeFilter}
     ORDER BY priority ASC, sort_key ASC, id ASC
     LIMIT ?
   )
@@ -412,6 +421,7 @@ export async function claimJobs(
       ...sourceArgs,
       now,
       ...sourceArgs,
+      ...typeArgs,
       limit,
       args.workerId,
       now + leaseMs,

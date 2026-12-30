@@ -59,6 +59,7 @@ export interface WorkerStore {
     limit?: number;
     leaseMs?: number;
     sourceKeys?: string[];
+    types?: string[];
   }): Promise<ClaimedJob[]>;
   completeJob(args: {
     jobId: string;

@@ -23,6 +23,15 @@ const SOURCE_ALLOWLIST = new Set(
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean)
 );
+// Optional: run a worker for one job type only ("verify", "detail",
+// "discover"). Separate processes for verify and detail can be scaled
+// independently without either starving the other.
+const JOB_TYPE_ALLOWLIST = new Set(
+  (process.env.WORKER_JOB_TYPES ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean)
+);
 
 function isSourceAllowed(sourceKey: string) {
   return (
@@ -336,8 +345,10 @@ async function main() {
 
   // Starting the workflow is enough to begin the crawl. Dedupe keys make this
   // safe even when the workflow is triggered repeatedly.
-  await seedInitialJobs();
-  await resumeStalledDiscovery();
+  if (JOB_TYPE_ALLOWLIST.size === 0 || JOB_TYPE_ALLOWLIST.has("discover")) {
+    await seedInitialJobs();
+    await resumeStalledDiscovery();
+  }
 
   const runSlot = async (slot: number) => {
     const slotWorkerId = `${workerId}-${slot}`;
@@ -350,6 +361,7 @@ async function main() {
         limit: 1,
         leaseMs: LEASE_MS,
         sourceKeys: SOURCE_ALLOWLIST.size ? [...SOURCE_ALLOWLIST] : undefined,
+        types: JOB_TYPE_ALLOWLIST.size ? [...JOB_TYPE_ALLOWLIST] : undefined,
       });
 
       if (jobs.length === 0) {
