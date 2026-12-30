@@ -52,3 +52,9 @@ jobs:
           npx tsx scripts/db-query.ts "SELECT a.publication_status, COUNT(*) AS n FROM anime a WHERE a.id IN (SELECT s.anime_id FROM anime_sources s WHERE s.source_key IN ('samehadaku','oploverz')) GROUP BY a.publication_status"
           echo "=== hidden yang punya episode verified ==="
           npx tsx scripts/db-query.ts "SELECT COUNT(*) AS n FROM anime a WHERE a.publication_status='HIDDEN' AND a.verified_episode_count > 0 AND a.id IN (SELECT s.anime_id FROM anime_sources s WHERE s.source_key IN ('samehadaku','oploverz'))"
+          echo "=== alasan hidden ==="
+          npx tsx scripts/hidden-reasons.ts
+          echo "=== analisis tanpa judul/poster ==="
+          npx tsx scripts/analyze-no-meta.ts
+          echo "=== judul kosong vs poster kosong ==="
+          npx tsx scripts/db-query.ts "SELECT SUM(CASE WHEN TRIM(COALESCE(title,''))='' THEN 1 ELSE 0 END) AS tanpa_judul, SUM(CASE WHEN TRIM(COALESCE(poster_url,''))='' THEN 1 ELSE 0 END) AS tanpa_poster FROM anime WHERE publication_status='HIDDEN'"
