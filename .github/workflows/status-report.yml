@@ -17,6 +17,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   report:
@@ -82,3 +83,20 @@ jobs:
           git add animehub-status.json
           git commit -q -m "chore(report): status $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
           git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/reports/status
+
+      - name: Umumkan tonggak PLAYABLE (issue otomatis)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          n=$(jq -r '.publication.PLAYABLE // 0' reports/animehub-status.json)
+          echo "PLAYABLE=$n"
+          for m in 2000 5000; do
+            if [ "$n" -ge "$m" ]; then
+              title="Milestone: $m judul PLAYABLE"
+              if ! gh issue list --state all --limit 100 --json title --jq '.[].title' | grep -qx "$title"; then
+                gh issue create --title "$title" --body "Katalog AnimeHub mencapai $n judul PLAYABLE pada $(date -u +%Y-%m-%dT%H:%M:%SZ)."
+              fi
+            fi
+          done
