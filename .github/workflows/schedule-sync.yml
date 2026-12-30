@@ -2,6 +2,7 @@ name: AnimeHub Schedule Sync
 
 # Mengisi kolom anime.airing_day dari halaman jadwal rilis situs sumber.
 # Jalan harian 01:30 WIB (18:30 UTC) supaya snapshot 06:00 WIB sudah memuatnya.
+# Database diambil dari dan dikembalikan ke branch db-backup (tanpa secret Turso).
 on:
   schedule:
     - cron: "30 18 * * *"
@@ -13,17 +14,20 @@ on:
       - .github/workflows/schedule-sync.yml
 
 concurrency:
-  group: animehub-schedule-sync
+  group: animehub-collect-github-db
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   sync:
     name: Sync airing schedule
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      ANIMEHUB_DATABASE: turso
+      TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,8 +41,29 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+
       - name: Sync schedule
         run: npx tsx scripts/sync-schedule.ts
-        env:
-          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+
+      - name: Simpan database ke branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          gzip -9 -c data/animehub.sqlite > animehub.sqlite.gz
+          mkdir -p backup-repo
+          git init -q backup-repo
+          cd backup-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          cp ../animehub.sqlite.gz .
+          git add animehub.sqlite.gz
+          git commit -q -m "chore(db): schedule sync $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/db-backup

@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      ANIMEHUB_DATABASE: turso
+      TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
       HEALTH_SAMPLE: "100"
       HEALTH_CONCURRENCY: "4"
       HEALTH_TIMEOUT_MS: "30000"
@@ -37,17 +37,18 @@ jobs:
           node-version: "22"
           cache: "npm"
 
-      - name: Validate secrets
-        run: |
-          for name in TURSO_DATABASE_URL TURSO_AUTH_TOKEN; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Secret $name kosong atau belum dibuat"
-              exit 1
-            fi
-          done
-
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+          ls -lh data/animehub.sqlite
 
       - name: Queue report
         run: npx tsx scripts/queue-report.ts
