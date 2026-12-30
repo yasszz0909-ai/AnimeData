@@ -9,3 +9,7 @@ dist/
 coverage/
 .health/
 *.log
+
+# Snapshot katalog (dibuat workflow, dipublikasikan ke branch snapshot)
+snapshot/
+.snapshot-test/
