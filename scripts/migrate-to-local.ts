@@ -13,7 +13,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { createClient, type Client } from "@libsql/client";
+import { createClient, type Client, type InValue } from "@libsql/client";
 
 import { ensureTursoSchema } from "../src/lib/animehub/turso/schema";
 
@@ -92,7 +92,9 @@ async function copyTable(source: Client, target: Client, table: string) {
 
     const statements = page.rows.map((row) => ({
       sql: `INSERT OR REPLACE INTO ${table} (${columnList}) VALUES (${placeholders})`,
-      args: usable.map((name) => (row as Record<string, unknown>)[name] ?? null),
+      args: usable.map(
+        (name) => ((row as Record<string, unknown>)[name] ?? null) as InValue,
+      ),
     }));
     await target.batch(statements, "write");
 
