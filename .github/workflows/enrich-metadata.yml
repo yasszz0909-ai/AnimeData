@@ -55,6 +55,14 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
         run: npx tsx scripts/enrich-metadata.ts data/anime-offline-database.json
 
+      - name: Enrichment AniList untuk judul yang masih kurang
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          ANILIST_LIMIT: "250"
+        run: npx tsx scripts/enrich-anilist.ts
+
       - name: Hitung ulang status publikasi
         shell: bash
         env:

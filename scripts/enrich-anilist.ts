@@ -1,0 +1,257 @@
+/**
+ * Enrichment metadata lewat AniList GraphQL (gratis, tanpa API key).
+ *
+ * Mengisi poster, tipe, tahun, dan sinopsis yang masih kosong untuk judul
+ * HIDDEN. Pencocokan judul dibuat ketat (persis atau skor token >= 0.8)
+ * supaya tidak salah tempel metadata.
+ *
+ * Pemakaian:
+ *   npx tsx scripts/enrich-anilist.ts [--limit=200] [--dry-run]
+ *
+ * Env: ANILIST_LIMIT (default 200), ANILIST_DELAY_MS (default 900).
+ */
+import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
+
+type Row = {
+  id: string;
+  title: string;
+  title_alt: string | null;
+  poster_url: string | null;
+  type: string;
+  year: number | null;
+  synopsis: string | null;
+};
+
+type Media = {
+  id: number;
+  title?: { romaji?: string | null; english?: string | null; native?: string | null };
+  synonyms?: string[] | null;
+  format?: string | null;
+  episodes?: number | null;
+  startDate?: { year?: number | null } | null;
+  coverImage?: { large?: string | null } | null;
+  description?: string | null;
+};
+
+const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
+const limit = Math.max(1, Number(limitArg?.slice("--limit=".length) ?? process.env.ANILIST_LIMIT ?? 200));
+const delayMs = Math.max(0, Number(process.env.ANILIST_DELAY_MS ?? 900));
+const dryRun = process.argv.includes("--dry-run");
+
+const QUERY = `query ($search: String) {
+  Page(perPage: 5) {
+    media(search: $search, type: ANIME) {
+      id
+      title { romaji english native }
+      synonyms
+      format
+      episodes
+      startDate { year }
+      coverImage { large }
+      description(asHtml: false)
+    }
+  }
+}`;
+
+const NOISE = new Set([
+  "sub",
+  "indo",
+  "indonesia",
+  "subtitle",
+  "dub",
+  "jp",
+  "bd",
+  "batch",
+  "eps",
+  "episode",
+]);
+
+function norm(value: string | null | undefined): string {
+  return (value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function clean(value: string | null | undefined): string {
+  return norm(value)
+    .split(" ")
+    .filter((token) => token && !NOISE.has(token))
+    .join(" ");
+}
+
+function score(title: string, candidate: string): number {
+  const a = clean(title).split(" ").filter(Boolean);
+  const b = clean(candidate).split(" ").filter(Boolean);
+  if (a.length === 0 || b.length === 0) return 0;
+  const setB = new Set(b);
+  let shared = 0;
+  for (const token of new Set(a)) if (setB.has(token)) shared += 1;
+  return shared / Math.max(new Set(a).size, setB.size);
+}
+
+function pickMedia(titles: string[], media: Media[]): Media | null {
+  let best: Media | null = null;
+  let bestScore = 0;
+  for (const item of media) {
+    const names = [
+      item.title?.romaji,
+      item.title?.english,
+      item.title?.native,
+      ...(item.synonyms ?? []),
+    ].filter((name): name is string => Boolean(name));
+    for (const name of names) {
+      for (const title of titles) {
+        if (norm(title) && norm(title) === norm(name)) return item;
+        if (clean(title) && clean(title) === clean(name)) return item;
+        // Judul sumber sering tidak memuat subjudul: "Kizoku Tensei" vs
+        // "Kizoku Tensei: Megumareta Umare kara ...". Terima bila salah satu
+        // judul memuat judul lainnya sebagai kata utuh dan cukup spesifik.
+        const a = clean(title);
+        const b = clean(name);
+        if (a.split(" ").length >= 2 || b.split(" ").length >= 2) {
+          if (` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `)) return item;
+        }
+        const value = score(title, name);
+        if (value > bestScore) {
+          bestScore = value;
+          best = item;
+        }
+      }
+    }
+  }
+  return bestScore >= 0.8 ? best : null;
+}
+
+function cleanSynopsis(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\(Source:[^)]*\)/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, 1200);
+}
+
+function mapFormat(format: string | null | undefined): string {
+  switch (format) {
+    case "TV":
+      return "TV";
+    case "TV_SHORT":
+      return "TV";
+    case "MOVIE":
+      return "Movie";
+    case "OVA":
+      return "OVA";
+    case "ONA":
+      return "ONA";
+    case "SPECIAL":
+      return "Special";
+    case "MUSIC":
+      return "Music";
+    default:
+      return "";
+  }
+}
+
+async function fetchMedia(search: string): Promise<Media[]> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query: QUERY, variables: { search } }),
+    });
+    if (response.status === 429) {
+      const wait = Number(response.headers.get("retry-after") ?? 30) * 1000;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(wait, 60_000)));
+      continue;
+    }
+    if (!response.ok) throw new Error(`AniList HTTP ${response.status}`);
+    const json = (await response.json()) as {
+      data?: { Page?: { media?: Media[] } };
+      errors?: { message?: string }[];
+    };
+    if (json.errors?.length) throw new Error(json.errors[0]?.message ?? "AniList error");
+    return json.data?.Page?.media ?? [];
+  }
+  return [];
+}
+
+const client = createAnimeHubTursoClient();
+const result = await client.execute({
+  sql: `SELECT id, title, title_alt, poster_url, type, year, synopsis
+        FROM anime
+        WHERE publication_status = 'HIDDEN'
+          AND (
+            TRIM(COALESCE(poster_url, '')) = ''
+            OR TRIM(COALESCE(type, '')) = ''
+            OR year IS NULL
+            OR TRIM(COALESCE(synopsis, '')) = ''
+          )
+        ORDER BY updated_at ASC
+        LIMIT ?`,
+  args: [limit],
+});
+const rows = result.rows as unknown as Row[];
+console.log(`kandidat: ${rows.length}`);
+
+let matched = 0;
+let changed = 0;
+let filledPoster = 0;
+let filledType = 0;
+let filledYear = 0;
+let filledSynopsis = 0;
+
+for (const row of rows) {
+  const titles = [row.title, row.title_alt].filter((name): name is string => Boolean(name));
+  let media: Media[] = [];
+  let picked: Media | null = null;
+  try {
+    media = await fetchMedia(row.title);
+    picked = pickMedia(titles, media);
+    const cleaned = clean(row.title);
+    if (!picked && cleaned && cleaned !== norm(row.title)) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      media = await fetchMedia(cleaned);
+      picked = pickMedia(titles, media);
+    }
+  } catch (error) {
+    console.error(`gagal cari "${row.title}": ${(error as Error).message}`);
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    continue;
+  }
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
+  if (!picked) continue;
+  matched += 1;
+
+  const poster = (row.poster_url ?? "").trim() || picked.coverImage?.large || "";
+  const type = (row.type ?? "").trim() || mapFormat(picked.format);
+  const year = row.year ?? picked.startDate?.year ?? null;
+  const synopsis = (row.synopsis ?? "").trim() || cleanSynopsis(picked.description);
+  const same =
+    poster === (row.poster_url ?? "") &&
+    type === (row.type ?? "") &&
+    year === row.year &&
+    synopsis === (row.synopsis ?? "");
+  if (same || (!poster && !type && year === null && !synopsis)) continue;
+
+  if (!dryRun) {
+    await client.execute({
+      sql: `UPDATE anime
+            SET poster_url = CASE WHEN TRIM(COALESCE(poster_url, '')) = '' THEN ? ELSE poster_url END,
+                type = CASE WHEN TRIM(COALESCE(type, '')) = '' THEN ? ELSE type END,
+                year = COALESCE(year, ?),
+                synopsis = CASE WHEN TRIM(COALESCE(synopsis, '')) = '' THEN ? ELSE synopsis END
+            WHERE id = ?`,
+      args: [poster, type, year, synopsis || null, row.id],
+    });
+  }
+  changed += 1;
+  if (!(row.poster_url ?? "").trim() && poster) filledPoster += 1;
+  if (!(row.type ?? "").trim() && type) filledType += 1;
+  if (row.year === null && year !== null) filledYear += 1;
+  if (!(row.synopsis ?? "").trim() && synopsis) filledSynopsis += 1;
+}
+
+console.log(
+  JSON.stringify({ dryRun, matched, changed, filledPoster, filledType, filledYear, filledSynopsis }),
+);
+client.close();

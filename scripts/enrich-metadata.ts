@@ -42,6 +42,27 @@ function norm(value: string | null | undefined): string {
     .trim();
 }
 
+/** Buang penanda situs sumber supaya cocok dengan judul asli. */
+const NOISE = new Set([
+  "sub",
+  "indo",
+  "indonesia",
+  "subtitle",
+  "dub",
+  "jp",
+  "bd",
+  "batch",
+  "eps",
+  "episode",
+]);
+
+function clean(value: string | null | undefined): string {
+  return norm(value)
+    .split(" ")
+    .filter((token) => token && !NOISE.has(token))
+    .join(" ");
+}
+
 const byTitle = new Map<string, DatasetEntry>();
 for (const entry of entries) {
   for (const name of [entry.title, ...(entry.synonyms ?? [])]) {
@@ -51,6 +72,56 @@ for (const entry of entries) {
   }
 }
 console.log(`dataset: ${entries.length} entri, ${byTitle.size} kunci judul`);
+
+// Indeks token untuk pencocokan fuzzy (judul sumber sering terpotong/typo).
+const tokenIndex = new Map<string, string[]>();
+for (const key of byTitle.keys()) {
+  for (const token of new Set(key.split(" "))) {
+    if (token.length < 3) continue;
+    const list = tokenIndex.get(token);
+    if (list) list.push(key);
+    else tokenIndex.set(token, [key]);
+  }
+}
+
+function fuzzyFind(title: string): DatasetEntry | undefined {
+  const tokens = clean(title).split(" ").filter((token) => token.length > 1);
+  if (tokens.length === 0) return undefined;
+  const hits = new Map<string, number>();
+  for (const token of new Set(tokens)) {
+    for (const key of tokenIndex.get(token) ?? []) {
+      hits.set(key, (hits.get(key) ?? 0) + 1);
+    }
+  }
+  let bestKey = "";
+  let bestScore = 0;
+  for (const [key, shared] of hits) {
+    const other = key.split(" ").filter(Boolean).length;
+    const score = shared / Math.max(tokens.length, other);
+    if (score > bestScore) {
+      bestScore = score;
+      bestKey = key;
+    }
+  }
+  return bestScore >= 0.8 ? byTitle.get(bestKey) : undefined;
+}
+
+function findEntry(title: string, titleAlt: string | null): DatasetEntry | undefined {
+  const names = [title, titleAlt].filter((name): name is string => Boolean(name));
+  for (const name of names) {
+    const direct = byTitle.get(norm(name));
+    if (direct) return direct;
+  }
+  for (const name of names) {
+    const cleaned = byTitle.get(clean(name));
+    if (cleaned) return cleaned;
+  }
+  for (const name of names) {
+    const fuzzy = fuzzyFind(name);
+    if (fuzzy) return fuzzy;
+  }
+  return undefined;
+}
 
 const client = createAnimeHubTursoClient();
 const result = await client.execute(
@@ -70,9 +141,7 @@ let filledType = 0;
 let filledYear = 0;
 
 for (const row of rows) {
-  const entry =
-    byTitle.get(norm(row.title)) ??
-    (row.title_alt ? byTitle.get(norm(row.title_alt)) : undefined);
+  const entry = findEntry(row.title, row.title_alt);
   if (!entry) continue;
   matched += 1;
 
