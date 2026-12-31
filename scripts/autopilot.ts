@@ -25,6 +25,8 @@ interface State {
   lastRunAt?: string;
   lastPlayable?: number;
   lastPlayableAt?: string;
+  /** Riwayat ringkas untuk melihat tren (disimpan maks. 240 titik). */
+  history?: { at: string; playable: number; queuedVerify: number; health: string }[];
 }
 
 interface Decision {
@@ -227,6 +229,7 @@ async function main() {
     lastRunAt: prev.lastRunAt,
     lastPlayable: prev.lastPlayable,
     lastPlayableAt: prev.lastPlayableAt,
+    history: Array.isArray(prev.history) ? prev.history : [],
   };
 
   const status = await readJsonFile("reports/status", "animehub-status.json");
@@ -411,6 +414,24 @@ async function main() {
         decisions.issue = { number, action: "opened" };
       }
     }
+  }
+
+  // --- Riwayat tren ---------------------------------------------------------
+  const history = state.history ?? [];
+  const previous = history[history.length - 1];
+  history.push({
+    at: decisions.at,
+    playable,
+    queuedVerify,
+    health: decisions.health,
+  });
+  while (history.length > 240) history.shift();
+  state.history = history;
+
+  const delta = previous ? playable - previous.playable : 0;
+  if (delta !== 0) {
+    const sign = delta > 0 ? "+" : "";
+    reasons.push(`perubahan PLAYABLE sejak run lalu: ${sign}${delta}`);
   }
 
   state.lastHealth = decisions.health;
