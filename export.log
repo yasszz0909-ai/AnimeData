@@ -1,0 +1,18 @@
+LibsqlError: SQLITE_ERROR: no such column: airing_episode
+    at mapSqliteError (file:///home/runner/work/AnimeData/AnimeData/node_modules/@libsql/client/lib-esm/sqlite3.js:653:16)
+    at executeStmt (file:///home/runner/work/AnimeData/AnimeData/node_modules/@libsql/client/lib-esm/sqlite3.js:556:15)
+    at Sqlite3Client.execute (file:///home/runner/work/AnimeData/AnimeData/node_modules/@libsql/client/lib-esm/sqlite3.js:245:20)
+    at async main (/home/runner/work/AnimeData/AnimeData/scripts/export-snapshot.ts:202:25) {
+  code: 'SQLITE_ERROR',
+  extendedCode: 'SQLITE_ERROR',
+  rawCode: 1,
+  [cause]: SqliteError: no such column: airing_episode
+      at convertError (/home/runner/work/AnimeData/AnimeData/node_modules/libsql/index.js:59:12)
+      at Database.prepare (/home/runner/work/AnimeData/AnimeData/node_modules/libsql/index.js:131:13)
+      at executeStmt (file:///home/runner/work/AnimeData/AnimeData/node_modules/@libsql/client/lib-esm/sqlite3.js:527:28)
+      at Sqlite3Client.execute (file:///home/runner/work/AnimeData/AnimeData/node_modules/@libsql/client/lib-esm/sqlite3.js:245:20)
+      at async main (/home/runner/work/AnimeData/AnimeData/scripts/export-snapshot.ts:202:25) {
+    code: 'SQLITE_ERROR',
+    rawCode: 1
+  }
+}
