@@ -39,6 +39,7 @@ interface Decision {
     skipped?: "cooldown" | "running" | "error" | "dry";
   }[];
   issue?: { number: number; action: "opened" | "closed" | "none" };
+  tuning?: Tuning;
 }
 
 const DRY_RUN = process.env.AUTOPILOT_DRY_RUN === "1";
@@ -116,6 +117,98 @@ async function closeIssue(number: number, comment: string) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ state: "closed", state_reason: "completed" }),
   });
+}
+
+interface TuningChange {
+  field: string;
+  from: number;
+  to: number;
+}
+
+interface Tuning {
+  successRate: number;
+  changes: TuningChange[];
+  applied: boolean;
+  reason: string;
+}
+
+async function readConfigFile(): Promise<{ config: Json; sha: string } | null> {
+  const res = await api(`/repos/${REPO}/contents/runtime.json?ref=config`);
+  if (!res || !res.ok) return null;
+  try {
+    const data = (await res.json()) as Json;
+    const text = Buffer.from(String(data.content ?? ""), "base64").toString("utf8");
+    return { config: JSON.parse(text) as Json, sha: String(data.sha ?? "") };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Auto tune: menyesuaikan concurrency & jeda antar permintaan berdasarkan
+ * tingkat keberhasilan job 3 jam terakhir, lalu menulis hasilnya ke
+ * branch `config` (dibaca workflow collect pada run berikutnya).
+ */
+async function tuneFromMetrics(sourceHealth: Json[]): Promise<Tuning | null> {
+  const file = await readConfigFile();
+  if (!file) return null;
+
+  let done = 0;
+  let failed = 0;
+  for (const row of sourceHealth) {
+    done += Number(row.done ?? 0);
+    failed += Number(row.failed ?? 0);
+  }
+  const total = done + failed;
+  if (total < 50) return null; // sampel belum cukup untuk menyimpulkan
+
+  const rate = done / total;
+  const config: Json = { ...file.config };
+  const changes: TuningChange[] = [];
+
+  const setNumber = (field: string, next: number, min: number, max: number) => {
+    const from = Number(config[field] ?? next);
+    const clamped = Math.max(min, Math.min(max, Math.round(next)));
+    if (clamped !== from) {
+      config[field] = clamped;
+      changes.push({ field, from, to: clamped });
+    }
+  };
+
+  if (rate < 0.6) {
+    setNumber("concurrency", Number(config.concurrency ?? 24) * 0.7, 6, 40);
+    setNumber("sourceMinDelayMs", Number(config.sourceMinDelayMs ?? 400) * 1.4, 250, 2000);
+  } else if (rate > 0.9) {
+    setNumber("concurrency", Number(config.concurrency ?? 24) * 1.15, 6, 40);
+    setNumber("sourceMinDelayMs", Number(config.sourceMinDelayMs ?? 400) * 0.85, 250, 2000);
+  }
+
+  if (changes.length === 0) {
+    return { successRate: rate, changes: [], applied: false, reason: "tidak ada perubahan" };
+  }
+
+  if (DRY_RUN) {
+    console.log("[dry-run] autotune", JSON.stringify(changes));
+    return { successRate: rate, changes, applied: false, reason: "dry-run" };
+  }
+
+  const res = await api(`/repos/${REPO}/contents/runtime.json`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: `chore(config): autotune ${changes.map((c) => `${c.field} ${c.from}→${c.to}`).join(", ")}`,
+      content: Buffer.from(`${JSON.stringify(config, null, 2)}\n`).toString("base64"),
+      sha: file.sha,
+      branch: "config",
+    }),
+  });
+
+  return {
+    successRate: rate,
+    changes,
+    applied: Boolean(res && res.ok),
+    reason: res && res.ok ? "ditulis ke branch config" : "gagal menulis config",
+  };
 }
 
 async function main() {
@@ -208,6 +301,19 @@ async function main() {
   if (degraded.length) {
     reasons.push(`sumber bermasalah: ${degraded.join(", ")}`);
     if (decisions.health === "ok") decisions.health = "warn";
+  }
+
+  // --- Auto tune ------------------------------------------------------------
+  if (sourceHealth.length > 0) {
+    const tuning = await tuneFromMetrics(sourceHealth);
+    if (tuning) {
+      decisions.tuning = tuning;
+      if (tuning.applied) {
+        reasons.push(
+          `auto tune: ${tuning.changes.map((c) => `${c.field} ${c.from}→${c.to}`).join(", ")}`,
+        );
+      }
+    }
   }
 
   // --- Antrean verify -------------------------------------------------------
