@@ -2,8 +2,9 @@
  * Ekspor snapshot katalog AnimeHub dari Turso ke file statis.
  *
  * Snapshot dipakai Yas-Hub sebagai sumber baca katalog (cari, filter, sort,
- * paginasi, detail) sehingga pengunjung tidak menyentuh Turso sama sekali.
- * Data stream (URL media) TIDAK diekspor karena kedaluwarsa.
+ * paginasi, detail). Metadata stream ikut diekspor (embed_url + media_url);
+ * Yas-Hub me-resolve ulang URL media dari embed saat diputar, jadi URL yang
+ * kedaluwarsa tidak masalah.
  *
  * Usage:
  *   npx tsx scripts/export-snapshot.ts
@@ -88,6 +89,18 @@ interface SnapshotAnime {
   lastViewedAt: number | null;
 }
 
+interface SnapshotStream {
+  id: string;
+  quality: string;
+  server: string;
+  playbackMode: "direct" | "embed";
+  embedUrl?: string;
+  mediaUrl?: string;
+  mediaType?: "mp4" | "hls";
+  headers?: Record<string, string>;
+  expiresAt?: number;
+}
+
 interface SnapshotEpisode {
   id: string;
   number?: number;
@@ -95,6 +108,41 @@ interface SnapshotEpisode {
   title: string | null;
   isSpecial: boolean;
   verifiedAt: number | null;
+  streams?: SnapshotStream[];
+}
+
+function parseHeaders(value: unknown): Record<string, string> {
+  if (typeof value !== "string" || !value) return {};
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof entry === "string") out[key] = entry;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function toStream(row: Record<string, unknown>): SnapshotStream {
+  const playbackMode = String(row.playback_mode ?? "direct") === "embed" ? "embed" : "direct";
+  const mediaType = String(row.media_type ?? "mp4") === "hls" ? "hls" : "mp4";
+  const embedUrl = row.embed_url ? String(row.embed_url) : "";
+  const mediaUrl = row.media_url ? String(row.media_url) : "";
+  const headers = parseHeaders(row.headers);
+  return {
+    id: String(row.id),
+    quality: String(row.quality ?? "Default"),
+    server: String(row.server ?? ""),
+    playbackMode,
+    ...(embedUrl ? { embedUrl } : {}),
+    ...(mediaUrl ? { mediaUrl } : {}),
+    mediaType,
+    ...(Object.keys(headers).length ? { headers } : {}),
+    expiresAt: asNumberOrNull(row.expires_at) ?? undefined,
+  };
 }
 
 function toAnime(row: Record<string, unknown>): SnapshotAnime {
@@ -178,15 +226,54 @@ async function main() {
           : Promise.resolve(null);
 
     const episodeResult = await episodeQuery;
+    const episodeById = new Map<string, SnapshotEpisode>();
     if (episodeResult) {
       for (const row of episodeResult.rows) {
         const slug = slugById.get(String(row.anime_id));
         if (!slug) continue;
+        const episode = toEpisode(row as Record<string, unknown>);
         const list = episodesBySlug.get(slug) ?? [];
-        list.push(toEpisode(row as Record<string, unknown>));
+        list.push(episode);
         episodesBySlug.set(slug, list);
+        episodeById.set(episode.id, episode);
         episodeCount += 1;
       }
+    }
+
+    // 2b. Stream episode. URL media bisa kedaluwarsa, tetapi Yas-Hub me-resolve
+    //     ulang embed saat diputar, jadi metadata stream tetap aman di snapshot.
+    let streamCount = 0;
+    try {
+      const streamQuery =
+        limit === null
+          ? client.execute(
+              `SELECT id, episode_id, quality, server, playback_mode, embed_url,
+                      media_url, media_type, headers, expires_at
+               FROM streams
+               WHERE stale_at IS NULL`,
+            )
+          : episodeById.size > 0
+            ? client.execute({
+                sql: `SELECT id, episode_id, quality, server, playback_mode, embed_url,
+                             media_url, media_type, headers, expires_at
+                      FROM streams
+                      WHERE stale_at IS NULL
+                        AND episode_id IN (${Array.from(episodeById.keys()).map(() => "?").join(",")})`,
+                args: Array.from(episodeById.keys()),
+              })
+            : Promise.resolve(null);
+      const streamResult = await streamQuery;
+      for (const row of streamResult?.rows ?? []) {
+        const episode = episodeById.get(String(row.episode_id));
+        if (!episode) continue;
+        const stream = toStream(row as Record<string, unknown>);
+        episode.streams = episode.streams ?? [];
+        episode.streams.push(stream);
+        streamCount += 1;
+      }
+    } catch (error) {
+      // Tabel streams opsional: katalog tetap diekspor walau stream gagal dibaca.
+      console.warn("Stream gagal diekspor:", error);
     }
 
     // 3. Versi katalog (untuk invalidasi cache di sisi klien).
@@ -236,6 +323,7 @@ async function main() {
       chunkCount: CHUNK_COUNT,
       animeCount: anime.length,
       episodeCount,
+      streamCount,
       catalogFiles,
       episodeFiles,
     };
@@ -244,6 +332,7 @@ async function main() {
     console.log(`Snapshot ditulis ke ${outDir}/`);
     console.log(`- judul: ${manifest.animeCount}`);
     console.log(`- episode: ${manifest.episodeCount}`);
+    console.log(`- stream: ${manifest.streamCount}`);
     console.log(`- chunk katalog: ${catalogFiles.length}, chunk episode: ${episodeFiles.length}`);
     console.log(`- versi: ${manifest.version}`);
   } finally {
