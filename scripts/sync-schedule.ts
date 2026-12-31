@@ -26,8 +26,11 @@
  */
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 import { ensureTursoSchema } from "../src/lib/animehub/turso/schema";
-
-const DAY_NAMES = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
+import {
+  SCHEDULE_DAY_NAMES as DAY_NAMES,
+  titleKey,
+  wibParts,
+} from "../src/lib/animehub/schedule-utils";
 
 const DRY = process.argv.includes("--dry");
 const OFFLINE = process.argv.includes("--snapshot");
@@ -41,7 +44,6 @@ const ANILIST_URL = "https://graphql.anilist.co";
 const PAGE_SIZE = 50;
 const MAX_PAGES = 120;
 const WINDOW_SECONDS = 8 * 24 * 3600;
-const WIB_OFFSET_SECONDS = 7 * 3600;
 const SEARCH_DELAY_MS = 2200;
 const BATCH_SIZE = 8;
 
@@ -72,25 +74,6 @@ type Resolution =
   | { kind: "schedule"; day: number; time: string }
   | { kind: "clear" }
   | { kind: "unknown" };
-
-function titleKey(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\bsub\s*indo\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function wibParts(epochSeconds: number): { day: number; time: string } {
-  const date = new Date((epochSeconds + WIB_OFFSET_SECONDS) * 1000);
-  const weekday = date.getUTCDay(); // 0=Minggu .. 6=Sabtu
-  const day = (weekday + 6) % 7; // 0=Senin .. 6=Minggu
-  const time = `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
-  return { day, time };
-}
 
 async function anilist<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   let lastError: unknown = null;
