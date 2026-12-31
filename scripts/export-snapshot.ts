@@ -20,6 +20,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
+import { ensureTursoSchema } from "../src/lib/animehub/turso/schema";
 
 const CHUNK_COUNT = 8;
 const CATALOG_CHUNK_SIZE = 250;
@@ -198,6 +199,9 @@ function toEpisode(row: Record<string, unknown>): SnapshotEpisode {
 async function main() {
   const client = createAnimeHubTursoClient();
   try {
+    // Pastikan kolom baru (airing_episode, airing_at, ...) ada sebelum
+    // snapshot diekspor; DB di branch db-backup bisa tertinggal satu migrasi.
+    await ensureTursoSchema(client);
     // 1. Semua judul (semua status; Yas-Hub menyaring HIDDEN).
     const animeResult = await client.execute({
       sql: `SELECT id, slug, title, title_alt, synopsis, poster_url, year, type, genres,
