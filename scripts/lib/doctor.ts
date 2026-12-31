@@ -97,6 +97,34 @@ export async function scanAnomalies(
     });
   }
 
+  // 1b. Episode VERIFIED tetapi tidak punya stream aktif sama sekali.
+  {
+    const where = `e.status = 'VERIFIED' AND NOT EXISTS (
+      SELECT 1 FROM streams s WHERE s.episode_id = e.id AND s.stale_at IS NULL
+    )`;
+    const total = await count(client, `SELECT COUNT(*) AS n FROM episodes e WHERE ${where}`);
+    const list = await samples(
+      client,
+      `SELECT e.id AS target, a.slug || ' · ' || e.episode_key AS detail
+       FROM episodes e
+       JOIN anime a ON a.id = e.anime_id
+       WHERE ${where}
+       ORDER BY e.updated_at ASC
+       LIMIT ?`,
+      [sampleLimit],
+      sampleLimit,
+    );
+    findings.push({
+      category: "verified_without_stream",
+      label: "Episode VERIFIED tanpa stream aktif",
+      severity: "warning",
+      count: total,
+      samples: list,
+      repair: "enqueue-verify",
+      destructive: false,
+    });
+  }
+
   // 2. Job RUNNING dengan lease basi.
   {
     const where = `status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?`;

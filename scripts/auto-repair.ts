@@ -173,6 +173,97 @@ async function repairExpiredStreams(client: Client, max: number): Promise<void> 
   }
 }
 
+/** Enqueue verify untuk episode VERIFIED yang tidak punya stream aktif. */
+async function repairVerifiedWithoutStream(client: Client, max: number): Promise<void> {
+  const category = "verified_without_stream";
+  const out = outcome(category);
+  const now = Date.now();
+
+  const rows = await client.execute({
+    sql: `SELECT e.id AS episode_id, e.anime_id AS anime_id, a.slug AS slug,
+                 e.episode_key AS episode_key
+          FROM episodes e
+          JOIN anime a ON a.id = e.anime_id
+          WHERE e.status = 'VERIFIED'
+            AND NOT EXISTS (
+              SELECT 1 FROM streams s WHERE s.episode_id = e.id AND s.stale_at IS NULL
+            )
+            AND a.publication_status IN ('PLAYABLE', 'COMING_SOON')
+            AND COALESCE(a.content_policy, 'allowed') <> 'blocked'
+          ORDER BY e.updated_at ASC
+          LIMIT ?`,
+    args: [max],
+  });
+
+  const episodes = rows.rows.map((row) => ({
+    episodeId: String(row.episode_id),
+    animeId: String(row.anime_id),
+    slug: String(row.slug),
+    episodeKey: String(row.episode_key),
+  }));
+  out.attempted = episodes.length;
+
+  const pageUrls = new Map<string, { sourceKey: string; pageUrl: string }>();
+  const episodeIds = episodes.map((item) => item.episodeId);
+  for (let index = 0; index < episodeIds.length; index += 200) {
+    const batch = episodeIds.slice(index, index + 200);
+    const placeholders = batch.map(() => "?").join(",");
+    const result = await client.execute({
+      sql: `SELECT episode_id, source_key, page_url FROM episode_sources
+            WHERE episode_id IN (${placeholders}) ORDER BY last_seen_at DESC`,
+      args: batch,
+    });
+    for (const row of result.rows) {
+      const episodeId = String(row.episode_id);
+      if (!pageUrls.has(episodeId)) {
+        pageUrls.set(episodeId, {
+          sourceKey: String(row.source_key),
+          pageUrl: String(row.page_url),
+        });
+      }
+    }
+  }
+
+  for (const item of episodes) {
+    const source = pageUrls.get(item.episodeId);
+    if (!source) {
+      out.skipped += 1;
+      continue;
+    }
+    const dedupeKey = `verify:repair:${item.episodeId}:${source.sourceKey}:${dayKey}`;
+    const inserted = await client.execute({
+      sql: `INSERT INTO jobs (
+              id, source_key, type, status, payload, dedupe_key, attempts,
+              next_run_at, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(dedupe_key) DO NOTHING
+            RETURNING id`,
+      args: [
+        newJobId(),
+        source.sourceKey,
+        "verify",
+        "QUEUED",
+        JSON.stringify({
+          animeId: item.animeId,
+          episodeId: item.episodeId,
+          sourceEpisodeUrl: source.pageUrl,
+        }),
+        dedupeKey,
+        0,
+        now,
+        now,
+        now,
+      ],
+    });
+    if (inserted.rows.length > 0) {
+      out.applied += 1;
+      await logEvent(client, category, "enqueue-verify", item.episodeId, item.slug);
+    } else {
+      out.skipped += 1;
+    }
+  }
+}
+
 /** Kembalikan job RUNNING dengan lease basi ke antrean. */
 async function requeueStaleJobs(client: Client, max: number): Promise<void> {
   const category = "stale_running_jobs";
@@ -469,6 +560,8 @@ async function main() {
       }
       if (finding.category === "expired_direct_streams") {
         await repairExpiredStreams(client, limit);
+      } else if (finding.category === "verified_without_stream") {
+        await repairVerifiedWithoutStream(client, limit);
       } else if (finding.category === "stale_running_jobs") {
         await requeueStaleJobs(client, limit);
       } else if (finding.category === "failed_jobs_retryable") {
