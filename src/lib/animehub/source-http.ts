@@ -36,6 +36,46 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Host mirror translate.goog untuk sebuah host sumber (mis. kuramanime.bet). */
+function mirrorHostFor(hostname: string): string {
+  return `${hostname.replace(/-/g, "--").replace(/\./g, "-")}.translate.goog`;
+}
+
+/**
+ * Cadangan terakhir untuk sumber yang diblokir Cloudflare: ambil halaman lewat
+ * mirror `translate.goog` (GET saja). Mengembalikan null bila tidak berlaku.
+ */
+function mirrorFor(url: string): { url: string; hostname: string; mirrorHost: string } | null {
+  if (process.env.SOURCE_MIRROR === "0") return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.endsWith(".translate.goog")) return null;
+    if (!/^[a-z0-9.-]+$/i.test(parsed.hostname)) return null;
+    const mirrorHost = mirrorHostFor(parsed.hostname);
+    const search = parsed.search ? `${parsed.search}&` : "?";
+    return {
+      url: `https://${mirrorHost}${parsed.pathname}${search}_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en`,
+      hostname: parsed.hostname,
+      mirrorHost,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Kembalikan URL yang ditulis ulang oleh mirror ke host aslinya, supaya
+ * parser sumber tetap menemukan tautan yang benar.
+ */
+function restoreMirroredUrls(text: string, hostname: string, mirrorHost: string): string {
+  const escaped = mirrorHost.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text
+    .replace(new RegExp(`https?://${escaped}`, "g"), `https://${hostname}`)
+    .replace(new RegExp(`https?:\\\\/\\\\/${escaped}`, "g"), `https:\\/\\/${hostname}`)
+    .replace(/[?&](?:amp;)?_x_tr_(?:sl|tl|hl|pto|hist)=[^"'\s<>]*/g, "")
+    .replace(/\\\\u0026(?:_x_tr_)?/g, "&");
+}
+
 export class SourceHttpClient {
   private readonly minDelayMs: number;
   private readonly lanes: Promise<unknown>[];
@@ -108,11 +148,29 @@ export class SourceHttpClient {
           const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
           try {
             const sessionCookie = useSession ? this.cookieHeader() : null;
-            // Percobaan pertama selalu langsung: sumber yang tidak diblokir
-            // (samehadaku/oploverz) tidak perlu membayar latensi proxy. Baru
-            // setelah gagal, percobaan berikutnya memakai proxy bergiliran.
-            const dispatcher = attempt === 1 ? null : proxyDispatcherFor(this.sourceKey);
-            const response = await fetch(url, {
+            // Percobaan 1 selalu langsung: sumber yang tidak diblokir
+            // (samehadaku/oploverz) tidak perlu membayar latensi proxy.
+            // Percobaan 2 memakai proxy bergiliran (atau mirror bila pool
+            // kosong), percobaan 3 memakai mirror translate.goog untuk GET.
+            const canMirror =
+              !init.body && (init.method ?? "GET").toUpperCase() === "GET";
+            let targetUrl = url;
+            let dispatcher: ReturnType<typeof proxyDispatcherFor> | null = null;
+            let mirror: ReturnType<typeof mirrorFor> | null = null;
+
+            if (attempt === 3 && canMirror) {
+              mirror = mirrorFor(url);
+              if (mirror) targetUrl = mirror.url;
+              else dispatcher = proxyDispatcherFor(this.sourceKey);
+            } else if (attempt > 1) {
+              dispatcher = proxyDispatcherFor(this.sourceKey);
+              if (!dispatcher && canMirror) {
+                mirror = mirrorFor(url);
+                if (mirror) targetUrl = mirror.url;
+              }
+            }
+
+            const response = await fetch(targetUrl, {
               ...init,
               signal: controller.signal,
               redirect: "follow",
@@ -134,7 +192,10 @@ export class SourceHttpClient {
                 retryAfterMs(response.headers.get("retry-after"))
               );
             }
-            const text = await response.text();
+            let text = await response.text();
+            if (mirror) {
+              text = restoreMirroredUrls(text, mirror.hostname, mirror.mirrorHost);
+            }
             if (!options.allowEmpty && !text.trim()) {
               throw new SourceRequestError("Respons sumber kosong", url, response.status);
             }
