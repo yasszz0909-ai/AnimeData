@@ -161,6 +161,38 @@ async function main() {
     LIMIT 15
   `);
 
+  const streamStats = await rows(`
+    SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN stale_at IS NULL THEN 1 ELSE 0 END) AS active,
+      SUM(CASE WHEN stale_at IS NOT NULL THEN 1 ELSE 0 END) AS stale,
+      SUM(CASE WHEN stale_at IS NULL AND COALESCE(embed_url, '') <> '' THEN 1 ELSE 0 END) AS embed,
+      SUM(CASE WHEN stale_at IS NULL AND COALESCE(embed_url, '') = '' THEN 1 ELSE 0 END) AS direct_only
+    FROM streams
+  `);
+
+  const streamCoverage = await rows(`
+    SELECT
+      SUM(CASE WHEN n > 0 THEN 1 ELSE 0 END) AS episodes_with_stream,
+      SUM(CASE WHEN n = 0 THEN 1 ELSE 0 END) AS episodes_without_stream
+    FROM (
+      SELECT e.id AS id,
+             (SELECT COUNT(*) FROM streams s
+               WHERE s.episode_id = e.id AND s.stale_at IS NULL) AS n
+      FROM episodes e
+      WHERE e.status = 'VERIFIED'
+    )
+  `);
+
+  const streamServerMix = await rows(`
+    SELECT server, COUNT(*) AS n
+    FROM streams
+    WHERE stale_at IS NULL
+    GROUP BY server
+    ORDER BY n DESC
+    LIMIT 12
+  `);
+
   client.close();
 
   const report = {
@@ -175,6 +207,9 @@ async function main() {
     hiddenReasons,
     episodeCompleteness,
     biggestEpisodeGaps,
+    streamStats,
+    streamCoverage,
+    streamServerMix,
     windowHours,
     recentJobs,
     sourceHealth,

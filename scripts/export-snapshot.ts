@@ -126,6 +126,11 @@ function parseHeaders(value: unknown): Record<string, string> {
   }
 }
 
+function qualityRank(quality: string): number {
+  const match = quality.match(/(\d{3,4})/);
+  return match ? Number(match[1]) : 0;
+}
+
 function toStream(row: Record<string, unknown>): SnapshotStream {
   const playbackMode = String(row.playback_mode ?? "direct") === "embed" ? "embed" : "direct";
   const mediaType = String(row.media_type ?? "mp4") === "hls" ? "hls" : "mp4";
@@ -274,6 +279,13 @@ async function main() {
     } catch (error) {
       // Tabel streams opsional: katalog tetap diekspor walau stream gagal dibaca.
       console.warn("Stream gagal diekspor:", error);
+    }
+
+    // Kualitas tertinggi lebih dulu supaya stream pertama (default pemutar) optimal.
+    for (const episode of episodeById.values()) {
+      if (episode.streams && episode.streams.length > 1) {
+        episode.streams.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
+      }
     }
 
     // 3. Versi katalog (untuk invalidasi cache di sisi klien).
