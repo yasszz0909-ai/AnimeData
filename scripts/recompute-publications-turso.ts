@@ -14,7 +14,10 @@ const SQL = `WITH calc AS (
       CASE
         WHEN a.content_policy = 'blocked' THEN 'HIDDEN'
         WHEN TRIM(COALESCE(a.title, '')) = '' OR TRIM(COALESCE(a.poster_url, '')) = '' THEN 'HIDDEN'
-        WHEN a.source_status = 'UPCOMING' THEN 'COMING_SOON'
+        WHEN a.source_status = 'UPCOMING' AND (
+          (a.airing_at IS NOT NULL AND a.airing_at > CAST(strftime('%s','now') AS INTEGER) * 1000)
+          OR (a.year IS NOT NULL AND a.year >= CAST(strftime('%Y','now') AS INTEGER))
+        ) THEN 'COMING_SOON'
         WHEN TRIM(COALESCE(a.type, '')) = '' THEN 'HIDDEN'
         -- Sinopsis tidak memblokir publikasi (selaras dengan backend.ts).
         WHEN NOT EXISTS (

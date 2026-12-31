@@ -64,6 +64,8 @@ interface AnimeRow {
   airingDay: number | null;
   airingTime: string | null;
   airingStatus: string | null;
+  airingEpisode: number | null;
+  airingAt: number | null;
 }
 
 interface ScheduleEntry {
@@ -72,6 +74,8 @@ interface ScheduleEntry {
   titles: string[];
   year: number | null;
   status: string;
+  episode: number | null;
+  airingAt: number;
 }
 
 interface MediaResult {
@@ -83,7 +87,14 @@ interface MediaResult {
 }
 
 type Resolution =
-  | { kind: "schedule"; day: number; time: string; status: string }
+  | {
+      kind: "schedule";
+      day: number;
+      time: string;
+      status: string;
+      episode: number | null;
+      airingAt: number;
+    }
   | { kind: "clear"; status: string }
   | { kind: "unknown" };
 
@@ -129,6 +140,7 @@ query ($page: Int, $from: Int, $to: Int) {
     pageInfo { hasNextPage }
     airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
       airingAt
+      episode
       mediaId
       media {
         type
@@ -150,6 +162,7 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
         pageInfo: { hasNextPage: boolean };
         airingSchedules: {
           airingAt: number;
+          episode: number | null;
           media: {
             type: string;
             title: { romaji: string | null; english: string | null; native: string | null };
@@ -175,6 +188,8 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
         titles,
         year: schedule.media.startDate?.year ?? null,
         status: schedule.media.status ?? "RELEASING",
+        episode: schedule.episode ?? null,
+        airingAt: schedule.airingAt,
       });
     }
     if (!data.Page.pageInfo.hasNextPage) break;
@@ -280,7 +295,14 @@ function resolve(anime: AnimeRow, media: MediaResult | null): Resolution {
 
   if (media.nextAiringEpisode?.airingAt) {
     const { day, time } = wibParts(media.nextAiringEpisode.airingAt);
-    return { kind: "schedule", day, time, status: media.status ?? "RELEASING" };
+    return {
+      kind: "schedule",
+      day,
+      time,
+      status: media.status ?? "RELEASING",
+      episode: media.nextAiringEpisode.episode ?? null,
+      airingAt: media.nextAiringEpisode.airingAt * 1000,
+    };
   }
 
   // Judul sama, tahun sama, tapi AniList tidak punya episode berikutnya:
@@ -305,6 +327,8 @@ async function loadFromSnapshot(): Promise<AnimeRow[]> {
       airingDay?: number | null;
       airingTime?: string | null;
       airingStatus?: string | null;
+      airingEpisode?: number | null;
+      airingAt?: number | null;
     }[];
     for (const item of items) {
       if (item.publicationStatus === "HIDDEN") continue;
@@ -316,6 +340,8 @@ async function loadFromSnapshot(): Promise<AnimeRow[]> {
         airingDay: item.airingDay ?? null,
         airingTime: item.airingTime ?? null,
         airingStatus: item.airingStatus ?? null,
+        airingEpisode: item.airingEpisode ?? null,
+        airingAt: item.airingAt ?? null,
       });
     }
   }
@@ -326,7 +352,8 @@ async function loadFromDatabase(): Promise<AnimeRow[]> {
   const client = createAnimeHubTursoClient();
   await ensureTursoSchema(client);
   const result = await client.execute(
-    `SELECT id, title, title_alt, year, airing_day, airing_time, airing_status
+    `SELECT id, title, title_alt, year, airing_day, airing_time, airing_status,
+            airing_episode, airing_at
        FROM anime
       WHERE publication_status IN ('PLAYABLE','COMING_SOON')
         AND source_status = 'ONGOING'`,
@@ -339,6 +366,11 @@ async function loadFromDatabase(): Promise<AnimeRow[]> {
     airingDay: row.airing_day === null || row.airing_day === undefined ? null : Number(row.airing_day),
     airingTime: row.airing_time ? String(row.airing_time) : null,
     airingStatus: row.airing_status ? String(row.airing_status) : null,
+    airingEpisode:
+      row.airing_episode === null || row.airing_episode === undefined
+        ? null
+        : Number(row.airing_episode),
+    airingAt: row.airing_at === null || row.airing_at === undefined ? null : Number(row.airing_at),
   }));
 }
 
@@ -347,6 +379,8 @@ interface Update {
   day: number | null;
   time: string | null;
   status: string | null;
+  episode: number | null;
+  airingAt: number | null;
 }
 
 async function main(): Promise<void> {
@@ -394,6 +428,8 @@ async function main(): Promise<void> {
         day: entry.day,
         time: entry.time,
         status: entry.status || "RELEASING",
+        episode: entry.episode,
+        airingAt: entry.airingAt * 1000,
       });
       if ((process.env.DEBUG_IDS ?? "").split(",").includes(anime.id)) {
         console.log("sweep-match", anime.id, "key=", key, "->", entry.titles.join(" | "), entry.status);
@@ -464,9 +500,11 @@ async function main(): Promise<void> {
       if (
         anime.airingDay !== null ||
         anime.airingTime !== null ||
-        anime.airingStatus !== resolution.status
+        anime.airingStatus !== resolution.status ||
+        anime.airingEpisode !== null ||
+        anime.airingAt !== null
       ) {
-        updates.push({ id, day: null, time: null, status: resolution.status });
+        updates.push({ id, day: null, time: null, status: resolution.status, episode: null, airingAt: null });
         cleared += 1;
       }
       continue;
@@ -476,9 +514,18 @@ async function main(): Promise<void> {
     if (
       anime.airingDay !== resolution.day ||
       anime.airingTime !== resolution.time ||
-      anime.airingStatus !== resolution.status
+      anime.airingStatus !== resolution.status ||
+      anime.airingEpisode !== resolution.episode ||
+      anime.airingAt !== resolution.airingAt
     ) {
-      updates.push({ id, day: resolution.day, time: resolution.time, status: resolution.status });
+      updates.push({
+        id,
+        day: resolution.day,
+        time: resolution.time,
+        status: resolution.status,
+        episode: resolution.episode,
+        airingAt: resolution.airingAt,
+      });
     }
   }
 
@@ -491,10 +538,17 @@ async function main(): Promise<void> {
   }
 
   if (OUT_ARG) {
-    const entries: { id: string; day: number; time: string }[] = [];
+    const entries: { id: string; day: number; time: string; episode: number | null; airingAt: number | null }[] =
+      [];
     for (const [id, resolution] of resolutions) {
       if (resolution.kind === "schedule" && resolution.status === "RELEASING") {
-        entries.push({ id, day: resolution.day, time: resolution.time });
+        entries.push({
+          id,
+          day: resolution.day,
+          time: resolution.time,
+          episode: resolution.episode,
+          airingAt: resolution.airingAt,
+        });
       }
     }
     writeFileSync(
@@ -516,9 +570,18 @@ async function main(): Promise<void> {
   for (const update of updates) {
     await client.execute({
       sql: `UPDATE anime
-               SET airing_day = ?, airing_time = ?, airing_status = ?, airing_updated_at = ?
+               SET airing_day = ?, airing_time = ?, airing_status = ?,
+                   airing_episode = ?, airing_at = ?, airing_updated_at = ?
              WHERE id = ?`,
-      args: [update.day, update.time, update.status, updatedAt, update.id],
+      args: [
+        update.day,
+        update.time,
+        update.status,
+        update.episode,
+        update.airingAt,
+        updatedAt,
+        update.id,
+      ],
     });
   }
   client.close();

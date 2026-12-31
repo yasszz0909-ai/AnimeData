@@ -153,7 +153,10 @@ async function recomputePublication(
         CASE
           WHEN content_policy = 'blocked' THEN 'HIDDEN'
           WHEN TRIM(COALESCE(title, '')) = '' OR TRIM(COALESCE(poster_url, '')) = '' THEN 'HIDDEN'
-          WHEN source_status = 'UPCOMING' THEN 'COMING_SOON'
+          WHEN source_status = 'UPCOMING' AND (
+            (airing_at IS NOT NULL AND airing_at > CAST(strftime('%s','now') AS INTEGER) * 1000)
+            OR (year IS NOT NULL AND year >= CAST(strftime('%Y','now') AS INTEGER))
+          ) THEN 'COMING_SOON'
           WHEN TRIM(COALESCE(type, '')) = '' THEN 'HIDDEN'
           WHEN NOT EXISTS (
             SELECT 1 FROM episodes e
@@ -1038,7 +1041,10 @@ export async function applyAnimeDetail(
         CASE
           WHEN content_policy = 'blocked' THEN 'HIDDEN'
           WHEN TRIM(COALESCE(title, '')) = '' OR TRIM(COALESCE(poster_url, '')) = '' THEN 'HIDDEN'
-          WHEN source_status = 'UPCOMING' THEN 'COMING_SOON'
+          WHEN source_status = 'UPCOMING' AND (
+            (airing_at IS NOT NULL AND airing_at > CAST(strftime('%s','now') AS INTEGER) * 1000)
+            OR (year IS NOT NULL AND year >= CAST(strftime('%Y','now') AS INTEGER))
+          ) THEN 'COMING_SOON'
           WHEN TRIM(COALESCE(type, '')) = '' THEN 'HIDDEN'
           WHEN NOT EXISTS (
             SELECT 1 FROM episodes e
@@ -1132,7 +1138,10 @@ function recomputeStatement(animeId: string, now: number): WriteStatement {
         CASE
           WHEN content_policy = 'blocked' THEN 'HIDDEN'
           WHEN TRIM(COALESCE(title, '')) = '' OR TRIM(COALESCE(poster_url, '')) = '' THEN 'HIDDEN'
-          WHEN source_status = 'UPCOMING' THEN 'COMING_SOON'
+          WHEN source_status = 'UPCOMING' AND (
+            (airing_at IS NOT NULL AND airing_at > CAST(strftime('%s','now') AS INTEGER) * 1000)
+            OR (year IS NOT NULL AND year >= CAST(strftime('%Y','now') AS INTEGER))
+          ) THEN 'COMING_SOON'
           WHEN TRIM(COALESCE(type, '')) = '' THEN 'HIDDEN'
           WHEN NOT EXISTS (
             SELECT 1 FROM episodes e
