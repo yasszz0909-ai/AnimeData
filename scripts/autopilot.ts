@@ -266,7 +266,8 @@ async function main() {
 
   // --- Riwayat workflow -----------------------------------------------------
   const runsRes = await api(`/repos/${REPO}/actions/runs?per_page=60`);
-  const runs: Json[] = runsRes && runsRes.ok ? ((await runsRes.json()).workflow_runs ?? []) : [];
+  const runsBody = runsRes && runsRes.ok ? ((await runsRes.json()) as { workflow_runs?: Json[] }) : null;
+  const runs: Json[] = runsBody?.workflow_runs ?? [];
 
   const collectRuns = runs.filter((r) => String(r.name ?? "").startsWith("AnimeHub Collect"));
   const inFlight = collectRuns.find((r) => r.status === "in_progress" || r.status === "queued");
