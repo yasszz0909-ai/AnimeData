@@ -1,0 +1,10 @@
+﻿{
+  "concurrency": 24,
+  "maxJobs": 2000,
+  "maxRuntimeMs": 3300000,
+  "leaseMs": 900000,
+  "maxAttempts": 8,
+  "sourceMinDelayMs": 400,
+  "sourceConcurrency": 3,
+  "sourceAllowlist": "samehadaku,oploverz,otakudesu,kuronime,kuramanime"
+}
