@@ -234,6 +234,8 @@ const TURSO_COLUMN_MIGRATIONS: readonly {
   { table: "anime", column: "last_viewed_at", definition: "INTEGER" },
   { table: "anime", column: "airing_day", definition: "INTEGER" },
   { table: "anime", column: "airing_time", definition: "TEXT" },
+  { table: "anime", column: "airing_status", definition: "TEXT" },
+  { table: "anime", column: "airing_updated_at", definition: "INTEGER" },
   { table: "anime", column: "trailer_url", definition: "TEXT" },
 ];
 

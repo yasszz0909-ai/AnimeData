@@ -53,6 +53,7 @@ interface AnimeRow {
   year: number | null;
   airingDay: number | null;
   airingTime: string | null;
+  airingStatus: string | null;
 }
 
 interface ScheduleEntry {
@@ -60,6 +61,7 @@ interface ScheduleEntry {
   time: string;
   titles: string[];
   year: number | null;
+  status: string;
 }
 
 interface MediaResult {
@@ -71,8 +73,8 @@ interface MediaResult {
 }
 
 type Resolution =
-  | { kind: "schedule"; day: number; time: string }
-  | { kind: "clear" }
+  | { kind: "schedule"; day: number; time: string; status: string }
+  | { kind: "clear"; status: string }
   | { kind: "unknown" };
 
 async function anilist<T>(query: string, variables: Record<string, unknown>): Promise<T> {
@@ -123,6 +125,7 @@ query ($page: Int, $from: Int, $to: Int) {
         title { romaji english native }
         synonyms
         startDate { year }
+        status
       }
     }
   }
@@ -142,6 +145,7 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
             title: { romaji: string | null; english: string | null; native: string | null };
             synonyms: string[] | null;
             startDate: { year: number | null } | null;
+            status: string | null;
           } | null;
         }[];
       };
@@ -155,7 +159,13 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
         ...(schedule.media.synonyms ?? []),
       ].filter((value): value is string => Boolean(value));
       const { day, time } = wibParts(schedule.airingAt);
-      entries.push({ day, time, titles, year: schedule.media.startDate?.year ?? null });
+      entries.push({
+        day,
+        time,
+        titles,
+        year: schedule.media.startDate?.year ?? null,
+        status: schedule.media.status ?? "RELEASING",
+      });
     }
     if (!data.Page.pageInfo.hasNextPage) break;
     await new Promise((resolve) => setTimeout(resolve, 700));
@@ -260,12 +270,12 @@ function resolve(anime: AnimeRow, media: MediaResult | null): Resolution {
 
   if (media.nextAiringEpisode?.airingAt) {
     const { day, time } = wibParts(media.nextAiringEpisode.airingAt);
-    return { kind: "schedule", day, time };
+    return { kind: "schedule", day, time, status: media.status ?? "RELEASING" };
   }
 
   // Judul sama, tahun sama, tapi AniList tidak punya episode berikutnya:
   // berarti sudah selesai / ditunda -> jadwal lama dibersihkan.
-  return { kind: "clear" };
+  return { kind: "clear", status: media.status ?? "FINISHED" };
 }
 
 async function loadFromSnapshot(): Promise<AnimeRow[]> {
@@ -284,6 +294,7 @@ async function loadFromSnapshot(): Promise<AnimeRow[]> {
       sourceStatus: string;
       airingDay?: number | null;
       airingTime?: string | null;
+      airingStatus?: string | null;
     }[];
     for (const item of items) {
       if (item.publicationStatus === "HIDDEN") continue;
@@ -294,6 +305,7 @@ async function loadFromSnapshot(): Promise<AnimeRow[]> {
         year: item.year,
         airingDay: item.airingDay ?? null,
         airingTime: item.airingTime ?? null,
+        airingStatus: item.airingStatus ?? null,
       });
     }
   }
@@ -304,7 +316,7 @@ async function loadFromDatabase(): Promise<AnimeRow[]> {
   const client = createAnimeHubTursoClient();
   await ensureTursoSchema(client);
   const result = await client.execute(
-    `SELECT id, title, title_alt, year, airing_day, airing_time
+    `SELECT id, title, title_alt, year, airing_day, airing_time, airing_status
        FROM anime
       WHERE publication_status IN ('PLAYABLE','COMING_SOON')
         AND source_status = 'ONGOING'`,
@@ -316,6 +328,7 @@ async function loadFromDatabase(): Promise<AnimeRow[]> {
     year: row.year === null || row.year === undefined ? null : Number(row.year),
     airingDay: row.airing_day === null || row.airing_day === undefined ? null : Number(row.airing_day),
     airingTime: row.airing_time ? String(row.airing_time) : null,
+    airingStatus: row.airing_status ? String(row.airing_status) : null,
   }));
 }
 
@@ -323,6 +336,7 @@ interface Update {
   id: string;
   day: number | null;
   time: string | null;
+  status: string | null;
 }
 
 async function main(): Promise<void> {
@@ -352,7 +366,12 @@ async function main(): Promise<void> {
       if (!anime || resolutions.has(anime.id)) continue;
       // Tolak bila tahun rilis berbeda jauh (judul kembar / remake).
       if (anime.year && entryYear && Math.abs(anime.year - entryYear) > 1) continue;
-      resolutions.set(anime.id, { kind: "schedule", day: entry.day, time: entry.time });
+      resolutions.set(anime.id, {
+        kind: "schedule",
+        day: entry.day,
+        time: entry.time,
+        status: entry.status || "RELEASING",
+      });
       break;
     }
   }
@@ -413,16 +432,24 @@ async function main(): Promise<void> {
     }
 
     if (resolution.kind === "clear") {
-      if (anime.airingDay !== null || anime.airingTime !== null) {
-        updates.push({ id, day: null, time: null });
+      if (
+        anime.airingDay !== null ||
+        anime.airingTime !== null ||
+        anime.airingStatus !== resolution.status
+      ) {
+        updates.push({ id, day: null, time: null, status: resolution.status });
         cleared += 1;
       }
       continue;
     }
 
     perDay.set(resolution.day, (perDay.get(resolution.day) ?? 0) + 1);
-    if (anime.airingDay !== resolution.day || anime.airingTime !== resolution.time) {
-      updates.push({ id, day: resolution.day, time: resolution.time });
+    if (
+      anime.airingDay !== resolution.day ||
+      anime.airingTime !== resolution.time ||
+      anime.airingStatus !== resolution.status
+    ) {
+      updates.push({ id, day: resolution.day, time: resolution.time, status: resolution.status });
     }
   }
 
@@ -441,10 +468,13 @@ async function main(): Promise<void> {
 
   const client = createAnimeHubTursoClient();
   await ensureTursoSchema(client);
+  const updatedAt = Math.floor(Date.now() / 1000);
   for (const update of updates) {
     await client.execute({
-      sql: "UPDATE anime SET airing_day = ?, airing_time = ? WHERE id = ?",
-      args: [update.day, update.time, update.id],
+      sql: `UPDATE anime
+               SET airing_day = ?, airing_time = ?, airing_status = ?, airing_updated_at = ?
+             WHERE id = ?`,
+      args: [update.day, update.time, update.status, updatedAt, update.id],
     });
   }
   client.close();
