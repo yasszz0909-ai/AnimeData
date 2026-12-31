@@ -24,6 +24,7 @@
  *
  * Env: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN (tidak perlu untuk --dry --snapshot)
  */
+import { writeFileSync } from "node:fs";
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 import { ensureTursoSchema } from "../src/lib/animehub/turso/schema";
 import {
@@ -43,6 +44,10 @@ const STALE_HOURS_ARG = (() => {
   const index = process.argv.indexOf("--if-stale");
   const parsed = index >= 0 ? Number(process.argv[index + 1]) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+})();
+const OUT_ARG = (() => {
+  const index = process.argv.indexOf("--out");
+  return index >= 0 ? process.argv[index + 1] ?? null : null;
 })();
 
 const ANILIST_URL = "https://graphql.anilist.co";
@@ -477,6 +482,21 @@ async function main(): Promise<void> {
     const anime = byId.get(update.id);
     const label = update.day === null ? "(dihapus)" : `${DAY_NAMES[update.day]} ${update.time}`;
     console.log(`  contoh: ${anime?.titles[0] ?? update.id} -> ${label}`);
+  }
+
+  if (OUT_ARG) {
+    const entries: { id: string; day: number; time: string }[] = [];
+    for (const [id, resolution] of resolutions) {
+      if (resolution.kind === "schedule" && resolution.status === "RELEASING") {
+        entries.push({ id, day: resolution.day, time: resolution.time });
+      }
+    }
+    writeFileSync(
+      OUT_ARG,
+      JSON.stringify({ updatedAt: Math.floor(Date.now() / 1000), entries }, null, 0),
+    );
+    console.log(`jadwal JSON: ${entries.length} entri -> ${OUT_ARG}`);
+    return;
   }
 
   if (DRY || OFFLINE) {
