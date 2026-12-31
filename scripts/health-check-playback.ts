@@ -32,6 +32,8 @@ interface ProbeResult extends Target {
   status?: number;
   contentType?: string;
   latencyMs?: number;
+  /** Apakah kontainer yang dikirim memuat track audio (mp4a / handler soun). */
+  audio?: "present" | "missing" | "unknown";
   error?: string;
 }
 
@@ -121,6 +123,7 @@ async function main() {
     ok: okCount,
     failed: tested - okCount,
     successRate: rate,
+    audioMissing: results.filter((r) => r.audio === "missing").length,
     bySource,
     failures: results.filter((r) => !r.ok),
   };
@@ -193,7 +196,9 @@ async function probe(target: Target, attempt = 1): Promise<ProbeResult> {
       contentType.startsWith("video/") ||
       contentType.includes("mpegurl") ||
       contentType.includes("mpegURL".toLowerCase());
-    const ok = (response.status === 200 || response.status === 206) && isVideo;
+    const audio = isVideo ? await probeAudio(target.streamId, controller.signal) : "unknown";
+    // Stream tanpa audio dianggap rusak: penonton hanya akan melihat gambar bisu.
+    const ok = (response.status === 200 || response.status === 206) && isVideo && audio !== "missing";
 
     return {
       ...target,
@@ -201,7 +206,12 @@ async function probe(target: Target, attempt = 1): Promise<ProbeResult> {
       status: response.status,
       contentType,
       latencyMs: Date.now() - startedAt,
-      error: ok ? undefined : `status ${response.status}, content-type ${contentType || "-"}`,
+      audio,
+      error: ok
+        ? undefined
+        : audio === "missing"
+          ? "container tanpa track audio"
+          : `status ${response.status}, content-type ${contentType || "-"}`,
     };
   } catch (error) {
     if (attempt < 3 && isTransientFetchError(error)) {
@@ -216,6 +226,35 @@ async function probe(target: Target, attempt = 1): Promise<ProbeResult> {
     };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Periksa apakah kontainer MP4 memuat track audio. Cukup baca bagian awal
+ * (atom moov) lalu cari handler "soun" atau codec "mp4a".
+ */
+async function probeAudio(
+  streamId: string,
+  signal: AbortSignal,
+): Promise<"present" | "missing" | "unknown"> {
+  try {
+    const response = await fetch(`${base}/api/animehub/stream/${streamId}`, {
+      headers: { Range: "bytes=0-524287", Accept: "video/*,*/*;q=0.8" },
+      redirect: "follow",
+      signal,
+    });
+    if (response.status !== 200 && response.status !== 206) {
+      await response.body?.cancel().catch(() => undefined);
+      return "unknown";
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    const head = buffer.subarray(0, Math.min(buffer.length, 524288));
+    const text = head.toString("latin1");
+    if (text.includes("soun") || text.includes("mp4a")) return "present";
+    // Tanpa moov di awal, belum bisa dipastikan.
+    return text.includes("moov") ? "missing" : "unknown";
+  } catch {
+    return "unknown";
   }
 }
 
