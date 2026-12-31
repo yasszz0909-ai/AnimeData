@@ -152,7 +152,9 @@ jobs:
       - name: Muat konfigurasi runtime (branch config)
         shell: bash
         run: |
-          set -euo pipefail
+          # Jangan pernah menggagalkan run karena file konfigurasi rusak:
+          # nilai bawaan di atas sudah cukup untuk menjalankan worker.
+          set -uo pipefail
           # Nilai bawaan; bisa ditimpa oleh runtime.json di branch `config`.
           {
             echo "WORKER_CONCURRENCY=24"
@@ -167,7 +169,7 @@ jobs:
           if curl -fsSL -m 20 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/runtime.json?t=$(date +%s)" -o /tmp/runtime.json; then
             node -e '
               const fs = require("fs");
-              const c = JSON.parse(fs.readFileSync("/tmp/runtime.json", "utf8"));
+              const c = JSON.parse(fs.readFileSync("/tmp/runtime.json", "utf8").replace(/^\uFEFF/, ""));
               const map = {
                 concurrency: "WORKER_CONCURRENCY",
                 maxJobs: "WORKER_MAX_JOBS",
