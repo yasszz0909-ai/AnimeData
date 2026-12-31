@@ -1,4 +1,4 @@
-﻿import * as cheerio from "cheerio";
+import * as cheerio from "cheerio";
 
 import { OTAKUDESU_BASE_URL, STREAM_URL_TTL_MS } from "../config";
 import type {
@@ -323,7 +323,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     };
 
     if (host.includes("filedon") || host.includes("uservideo") || host.includes("userdrive") || host.includes("samevideo")) {
-      const html = await this.client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+      const html = await this.client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
       const $ = cheerio.load(html);
       const dataPage = $("#app").attr("data-page");
       if (!dataPage) throw new SourceRequestError("Data video Filedon tidak ditemukan", embedUrl);
@@ -334,7 +334,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     }
 
     if (host.includes("desustream")) {
-      const html = await this.client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+      const html = await this.client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
       const match = html.match(/sources\s*:\s*\[\s*\{[\s\S]{0,600}?file\s*:\s*['"]([^'"]+)['"]/i) ??
         html.match(/file\s*:\s*['"]([^'"]+\.(?:mp4|m3u8)[^'"]*)['"]/i);
       const mediaUrl = match?.[1];
@@ -348,7 +348,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     }
 
     if (host.includes("mp4upload")) {
-      const html = await this.client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+      const html = await this.client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
       const match = html.match(/player\.src\(\s*\{[\s\S]{0,400}?src\s*:\s*["']([^"']+)["']/i) ??
         html.match(/src\s*:\s*["']([^"']+\.mp4[^"']*)["']/i);
       if (!match?.[1]) throw new SourceRequestError("URL video Mp4upload tidak ditemukan", embedUrl);

@@ -34,7 +34,8 @@ export async function verifyEmbedPage(
     const html = await client.requestText(
       embedUrl,
       { headers: { referer } },
-      { maxAttempts: 1 }
+      // 3 percobaan: langsung, proxy bergiliran, lalu mirror translate.goog.
+      { maxAttempts: 3 }
     );
     return /<html|<iframe|<script/i.test(html);
   } catch {
@@ -213,7 +214,7 @@ export async function resolveEmbedMedia(
   const headers = { ...browserHeaders, referer };
 
   if (host.includes("filedon") || host.includes("uservideo") || host.includes("userdrive") || host.includes("samevideo")) {
-    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
     const $ = cheerio.load(html);
     const dataPage = $("[data-page]").first().attr("data-page");
     if (!dataPage) throw new SourceRequestError("Data video Filedon tidak ditemukan", embedUrl);
@@ -234,7 +235,7 @@ export async function resolveEmbedMedia(
   }
 
   if (host.includes("desustream")) {
-    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
     const sources = html.match(/\{file:"(https?:[^"]+)"\}/g) ?? [];
     for (const source of sources) {
       const mediaUrl = source.match(/file:"([^"]+)"/)?.[1];
@@ -246,14 +247,14 @@ export async function resolveEmbedMedia(
   }
 
   if (host.includes("mp4upload")) {
-    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
     const mediaUrl = html.match(/https:\/\/[^"'\\\s<]+\.mp4[^"'\\\s<]*/i)?.[0];
     if (mediaUrl) return { mediaUrl, mediaType: "mp4", headers, server: "mp4upload" };
     throw new SourceRequestError("URL video mp4upload tidak ditemukan", embedUrl);
   }
 
   if (host.includes("blogger") || host.includes("blogspot")) {
-    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+    const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
     const mediaUrl = extractBloggerMedia(html);
     if (!mediaUrl) throw new SourceRequestError("URL video Blogger tidak ditemukan", embedUrl);
     return {
@@ -266,7 +267,7 @@ export async function resolveEmbedMedia(
 
   // Fallback for newly added player domains. We still resolve the actual media
   // URL and return it to the caller, which must byte-probe it before persisting.
-  const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 2 });
+  const html = await client.requestText(embedUrl, { headers }, { maxAttempts: 3 });
   const genericMediaUrl = extractGenericMedia(html, embedUrl);
   if (genericMediaUrl) {
     return {
