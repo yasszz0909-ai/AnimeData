@@ -140,6 +140,18 @@ jobs:
           set +e
           npx tsx scripts/schedule-stale-verification.ts --apply
 
+      - name: Isi celah episode (verify + detail)
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+          GAP_LIMIT: "150"
+        run: |
+          set +e
+          npx tsx scripts/queue-episode-gaps.ts --apply
+          echo "gap filler exit: $?"
+
       - name: Hitung ulang status publikasi
         shell: bash
         env:

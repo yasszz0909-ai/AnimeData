@@ -127,6 +127,40 @@ async function main() {
     ORDER BY n DESC
   `);
 
+  const episodeCompleteness = await rows(`
+    SELECT
+      SUM(CASE WHEN total_episodes > 0 AND verified >= total_episodes THEN 1 ELSE 0 END) AS complete,
+      SUM(CASE WHEN total_episodes > 0 AND verified < total_episodes THEN 1 ELSE 0 END) AS partial,
+      SUM(CASE WHEN total_episodes IS NULL OR total_episodes <= 0 THEN 1 ELSE 0 END) AS unknown_total,
+      SUM(verified) AS verified_episodes,
+      SUM(CASE WHEN total_episodes > 0 THEN total_episodes ELSE 0 END) AS expected_episodes
+    FROM (
+      SELECT a.total_episodes AS total_episodes,
+             (SELECT COUNT(*) FROM episodes e
+               WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
+                 AND e.status = 'VERIFIED') AS verified
+      FROM anime a
+      WHERE a.publication_status = 'PLAYABLE'
+    )
+  `);
+
+  const biggestEpisodeGaps = await rows(`
+    SELECT a.id AS id, a.title AS title, a.total_episodes AS total_episodes, t.verified AS verified
+    FROM anime a
+    JOIN (
+      SELECT a2.id AS id,
+             (SELECT COUNT(*) FROM episodes e
+               WHERE e.anime_id = a2.id AND e.is_special = 0 AND e.number IS NOT NULL
+                 AND e.status = 'VERIFIED') AS verified
+      FROM anime a2
+      WHERE a2.publication_status = 'PLAYABLE'
+    ) t ON t.id = a.id
+    WHERE a.total_episodes IS NOT NULL AND a.total_episodes > 0
+      AND t.verified < a.total_episodes
+    ORDER BY (a.total_episodes - t.verified) DESC
+    LIMIT 15
+  `);
+
   client.close();
 
   const report = {
@@ -139,6 +173,8 @@ async function main() {
     episodesBySource,
     topEpisodeErrors,
     hiddenReasons,
+    episodeCompleteness,
+    biggestEpisodeGaps,
     windowHours,
     recentJobs,
     sourceHealth,
