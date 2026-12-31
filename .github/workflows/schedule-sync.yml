@@ -24,7 +24,7 @@ jobs:
   sync:
     name: Sync airing schedule
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       ANIMEHUB_DATABASE: turso
       TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
@@ -51,7 +51,18 @@ jobs:
           gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
 
       - name: Sync schedule
-        run: npx tsx scripts/sync-schedule.ts
+        run: npx tsx scripts/sync-schedule.ts | tee schedule-sync.log
+
+      - name: Ringkasan
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### AnimeHub Schedule Sync"
+            echo '```'
+            tail -n 20 schedule-sync.log 2>/dev/null || echo "tidak ada log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Simpan database ke branch db-backup
         shell: bash

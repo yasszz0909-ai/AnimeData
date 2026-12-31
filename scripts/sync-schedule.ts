@@ -6,8 +6,13 @@
  *
  * Alur:
  *   1. Ambil airingSchedules 8 hari ke depan, cocokkan judulnya ke kandidat.
- *   2. Sisa kandidat dicari satu per satu lewat Media(search:) + nextAiringEpisode.
- *   3. Simpan `anime.airing_day` (0=Senin .. 6=Minggu) dan `anime.airing_time` ("HH:MM").
+ *      Pencocokan juga memeriksa tahun rilis supaya judul kembar (remake) tidak
+ *      tertukar.
+ *   2. Kandidat yang belum cocok dicari per judul lewat Media(search:) dengan
+ *      alias (8 judul per satu request, hemat kuota AniList) + nextAiringEpisode.
+ *   3. Bila AniList menyatakan judul itu tidak punya episode berikutnya
+ *      (selesai/ditunda), jadwal lama dihapus — supaya jadwal tidak basi.
+ *   4. Simpan `anime.airing_day` (0=Senin .. 6=Minggu) dan `anime.airing_time` ("HH:MM").
  *
  * Kandidat = anime publik (PLAYABLE/COMING_SOON) yang source_status-nya ONGOING.
  *
@@ -37,7 +42,8 @@ const PAGE_SIZE = 50;
 const MAX_PAGES = 120;
 const WINDOW_SECONDS = 8 * 24 * 3600;
 const WIB_OFFSET_SECONDS = 7 * 3600;
-const SEARCH_DELAY_MS = 900;
+const SEARCH_DELAY_MS = 2200;
+const BATCH_SIZE = 8;
 
 interface AnimeRow {
   id: string;
@@ -51,7 +57,21 @@ interface ScheduleEntry {
   day: number;
   time: string;
   titles: string[];
+  year: number | null;
 }
+
+interface MediaResult {
+  title: { romaji: string | null; english: string | null; native: string | null } | null;
+  synonyms: string[] | null;
+  startDate: { year: number | null } | null;
+  status: string | null;
+  nextAiringEpisode: { airingAt: number; episode: number | null } | null;
+}
+
+type Resolution =
+  | { kind: "schedule"; day: number; time: string }
+  | { kind: "clear" }
+  | { kind: "unknown" };
 
 function titleKey(value: string): string {
   return value
@@ -73,25 +93,39 @@ function wibParts(epochSeconds: number): { day: number; time: string } {
 }
 
 async function anilist<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const response = await fetch(ANILIST_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(45_000),
-    });
-    if (response.status === 429) {
-      const wait = Number(response.headers.get("retry-after") ?? 20);
-      await new Promise((resolve) => setTimeout(resolve, Math.max(5, wait) * 1000));
-      continue;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const response = await fetch(ANILIST_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (response.status === 429) {
+        const wait = Number(response.headers.get("retry-after") ?? 30);
+        await new Promise((resolve) => setTimeout(resolve, Math.max(5, wait) * 1000));
+        continue;
+      }
+      if (response.status >= 500) {
+        await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+        continue;
+      }
+      if (!response.ok) throw new Error(`AniList HTTP ${response.status}`);
+      const payload = (await response.json()) as { data?: T; errors?: { message: string; status?: number }[] };
+      if (payload.errors?.length) {
+        // Error pada satu alias tidak boleh menggagalkan seluruh batch.
+        if (payload.data) return payload.data;
+        throw new Error(payload.errors.map((item) => item.message).join("; "));
+      }
+      if (!payload.data) throw new Error("AniList response kosong");
+      return payload.data;
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
-    if (!response.ok) throw new Error(`AniList HTTP ${response.status}`);
-    const payload = (await response.json()) as { data?: T; errors?: { message: string }[] };
-    if (payload.errors?.length) throw new Error(payload.errors.map((item) => item.message).join("; "));
-    if (!payload.data) throw new Error("AniList response kosong");
-    return payload.data;
   }
-  throw new Error("AniList terlalu banyak 429");
+  throw lastError instanceof Error ? lastError : new Error("AniList gagal");
 }
 
 const SCHEDULE_QUERY = `
@@ -105,6 +139,7 @@ query ($page: Int, $from: Int, $to: Int) {
         type
         title { romaji english native }
         synonyms
+        startDate { year }
       }
     }
   }
@@ -123,6 +158,7 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
             type: string;
             title: { romaji: string | null; english: string | null; native: string | null };
             synonyms: string[] | null;
+            startDate: { year: number | null } | null;
           } | null;
         }[];
       };
@@ -136,7 +172,7 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
         ...(schedule.media.synonyms ?? []),
       ].filter((value): value is string => Boolean(value));
       const { day, time } = wibParts(schedule.airingAt);
-      entries.push({ day, time, titles });
+      entries.push({ day, time, titles, year: schedule.media.startDate?.year ?? null });
     }
     if (!data.Page.pageInfo.hasNextPage) break;
     await new Promise((resolve) => setTimeout(resolve, 700));
@@ -144,32 +180,109 @@ async function fetchSchedule(): Promise<ScheduleEntry[]> {
   return entries;
 }
 
-const SEARCH_QUERY = `
-query ($search: String) {
-  Media(search: $search, type: ANIME) {
-    id
+function mediaFields(): string {
+  return `
     title { romaji english native }
+    synonyms
     startDate { year }
+    status
     nextAiringEpisode { airingAt episode }
-  }
-}`;
+  `;
+}
 
-async function searchNextAiring(
-  title: string,
-): Promise<{ airingAt: number; startYear: number | null } | null> {
+/**
+ * Satu request untuk beberapa judul (alias m0..mN).
+ *
+ * Memakai `Page { media(...) }` — bukan `Media(search:)` — karena `Media` melempar
+ * HTTP 404 "Not Found." saat judul tidak ditemukan dan itu menggagalkan satu
+ * batch. `Page` mengembalikan daftar kosong dengan aman.
+ */
+async function searchMediaBatch(titles: string[]): Promise<MediaResult[][]> {
+  const variables: Record<string, unknown> = {};
+  const aliases = titles.map((title, index) => {
+    variables[`q${index}`] = title;
+    return `m${index}: Page(page: 1, perPage: 5) { media(search: $q${index}, type: ANIME) {${mediaFields()}} }`;
+  });
+  const declaration = titles.map((_, index) => `$q${index}: String`).join(", ");
+  const query = `query (${declaration}) {\n${aliases.join("\n")}\n}`;
   try {
-    const data = await anilist<{
-      Media: {
-        startDate: { year: number | null } | null;
-        nextAiringEpisode: { airingAt: number } | null;
-      } | null;
-    }>(SEARCH_QUERY, { search: title });
-    const next = data.Media?.nextAiringEpisode;
-    if (!next) return null;
-    return { airingAt: next.airingAt, startYear: data.Media?.startDate?.year ?? null };
-  } catch {
-    return null;
+    const data = await anilist<Record<string, { media?: (MediaResult | null)[] } | null>>(query, variables);
+    return titles.map((_, index) => (data[`m${index}`]?.media ?? []).filter((item): item is MediaResult => Boolean(item)));
+  } catch (error) {
+    console.error(
+      `batch pencarian gagal (${titles.length} judul): ${error instanceof Error ? error.message : error}`,
+    );
+    return titles.map(() => []);
   }
+}
+
+/** Pilih hasil AniList yang judul & tahunnya benar-benar cocok. */
+function pickMatch(anime: AnimeRow, candidates: MediaResult[]): MediaResult | null {
+  const keys = titleKeys(anime);
+  for (const media of candidates) {
+    const candidateKeys = mediaTitleKeys(media);
+    let sameTitle = false;
+    for (const key of keys) {
+      if (candidateKeys.has(key)) {
+        sameTitle = true;
+        break;
+      }
+    }
+    if (!sameTitle) continue;
+    const mediaYear = media.startDate?.year ?? null;
+    if (anime.year && mediaYear && Math.abs(anime.year - mediaYear) > 1) continue;
+    return media;
+  }
+  return null;
+}
+
+function titleKeys(anime: AnimeRow): Set<string> {
+  const keys = new Set<string>();
+  for (const title of anime.titles) {
+    const key = titleKey(title);
+    if (key) keys.add(key);
+  }
+  return keys;
+}
+
+function mediaTitleKeys(media: MediaResult): Set<string> {
+  const values = [
+    media.title?.romaji,
+    media.title?.english,
+    media.title?.native,
+    ...(media.synonyms ?? []),
+  ].filter((value): value is string => Boolean(value));
+  return new Set(values.map(titleKey).filter(Boolean));
+}
+
+/** Cocokkan kandidat dengan satu hasil AniList; tolak bila judul/tahun meragukan. */
+function resolve(anime: AnimeRow, media: MediaResult | null): Resolution {
+  if (!media) return { kind: "unknown" };
+
+  const keys = titleKeys(anime);
+  const candidateKeys = mediaTitleKeys(media);
+  let sameTitle = false;
+  for (const key of keys) {
+    if (candidateKeys.has(key)) {
+      sameTitle = true;
+      break;
+    }
+  }
+  // Judul dari pencarian harus benar-benar cocok; kalau tidak, jangan sentuh data.
+  if (!sameTitle) return { kind: "unknown" };
+
+  // Tahun rilis AniList tidak boleh berselisih lebih dari 1 tahun dari data kita.
+  const mediaYear = media.startDate?.year ?? null;
+  if (anime.year && mediaYear && Math.abs(anime.year - mediaYear) > 1) return { kind: "unknown" };
+
+  if (media.nextAiringEpisode?.airingAt) {
+    const { day, time } = wibParts(media.nextAiringEpisode.airingAt);
+    return { kind: "schedule", day, time };
+  }
+
+  // Judul sama, tahun sama, tapi AniList tidak punya episode berikutnya:
+  // berarti sudah selesai / ditunda -> jadwal lama dibersihkan.
+  return { kind: "clear" };
 }
 
 async function loadFromSnapshot(): Promise<AnimeRow[]> {
@@ -223,6 +336,12 @@ async function loadFromDatabase(): Promise<AnimeRow[]> {
   }));
 }
 
+interface Update {
+  id: string;
+  day: number | null;
+  time: string | null;
+}
+
 async function main(): Promise<void> {
   const candidates = OFFLINE ? await loadFromSnapshot() : await loadFromDatabase();
   console.log(`kandidat anime tayang: ${candidates.length}`);
@@ -240,55 +359,96 @@ async function main(): Promise<void> {
   const entries = await fetchSchedule();
   console.log(`entri jadwal AniList (8 hari): ${entries.length}`);
 
-  const matched = new Map<string, { day: number; time: string }>();
+  const resolutions = new Map<string, Resolution>();
   for (const entry of entries) {
+    const entryYear = entry.year;
     for (const title of entry.titles) {
       const key = titleKey(title);
       if (!key) continue;
       const anime = byTitle.get(key);
-      if (anime && !matched.has(anime.id)) {
-        matched.set(anime.id, { day: entry.day, time: entry.time });
-        break;
-      }
+      if (!anime || resolutions.has(anime.id)) continue;
+      // Tolak bila tahun rilis berbeda jauh (judul kembar / remake).
+      if (anime.year && entryYear && Math.abs(anime.year - entryYear) > 1) continue;
+      resolutions.set(anime.id, { kind: "schedule", day: entry.day, time: entry.time });
+      break;
     }
   }
-  console.log(`cocok dari sweep: ${matched.size}`);
+  console.log(`cocok dari sweep: ${resolutions.size}`);
 
-  const searchTargets = candidates.filter((anime) => !matched.has(anime.id));
-  const maxSearches = LIMIT_ARG ?? searchTargets.length;
   let searched = 0;
-  for (const anime of searchTargets.slice(0, maxSearches)) {
-    const title = anime.titles[0];
-    if (!title) continue;
-    searched += 1;
-    const next = await searchNextAiring(title);
-    if (next) {
-      // Hindari salah judul: tahun rilis tidak boleh berbeda jauh.
-      if (anime.year && next.startYear && Math.abs(anime.year - next.startYear) > 1) {
-        await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
-        continue;
+
+  const searchRound = async (targets: AnimeRow[], titleIndex: number): Promise<void> => {
+    const queue = targets.slice(0, titleIndex === 0 ? (LIMIT_ARG ?? targets.length) : targets.length);
+    for (let start = 0; start < queue.length; start += BATCH_SIZE) {
+      const batch = queue.slice(start, start + BATCH_SIZE);
+      const searchable = batch.filter((anime) => Boolean(anime.titles[titleIndex]));
+      for (const anime of batch) {
+        if (!anime.titles[titleIndex]) resolutions.set(anime.id, { kind: "unknown" });
       }
-      const { day, time } = wibParts(next.airingAt);
-      matched.set(anime.id, { day, time });
+      if (searchable.length > 0) {
+        const results = await searchMediaBatch(searchable.map((anime) => anime.titles[titleIndex]));
+        searchable.forEach((anime, index) => {
+          searched += 1;
+          resolutions.set(anime.id, resolve(anime, pickMatch(anime, results[index] ?? [])));
+        });
+      }
+      console.log(`  dicari ${Math.min(start + BATCH_SIZE, queue.length)}/${queue.length}`);
+      if (start + BATCH_SIZE < queue.length) {
+        await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
+      }
     }
-    await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
-  }
-  console.log(`pencarian per judul: ${searched}, total cocok: ${matched.size}`);
+  };
 
-  const updates: { id: string; day: number; time: string }[] = [];
-  for (const [id, info] of matched) {
-    const anime = byId.get(id);
-    if (!anime || anime.airingDay !== info.day || anime.airingTime !== info.time) {
-      updates.push({ id, day: info.day, time: info.time });
-    }
+  await searchRound(
+    candidates.filter((anime) => !resolutions.has(anime.id)),
+    0,
+  );
+
+  // Putaran kedua: kandidat yang belum ketemu dicoba dengan judul alternatif.
+  const retryTargets = candidates.filter(
+    (anime) => Boolean(anime.titles[1]) && resolutions.get(anime.id)?.kind === "unknown",
+  );
+  if (retryTargets.length > 0) {
+    console.log(`coba judul alternatif: ${retryTargets.length}`);
+    await searchRound(retryTargets, 1);
   }
 
-  console.log(`perlu update: ${updates.length}`);
+  console.log(`pencarian per judul: ${searched}, total tercapai: ${resolutions.size}`);
+
+  const updates: Update[] = [];
+  let cleared = 0;
+  let unknown = 0;
   const perDay = new Map<number, number>();
-  for (const info of matched.values()) perDay.set(info.day, (perDay.get(info.day) ?? 0) + 1);
+
+  for (const [id, resolution] of resolutions) {
+    const anime = byId.get(id);
+    if (!anime) continue;
+
+    if (resolution.kind === "unknown") {
+      unknown += 1;
+      continue;
+    }
+
+    if (resolution.kind === "clear") {
+      if (anime.airingDay !== null || anime.airingTime !== null) {
+        updates.push({ id, day: null, time: null });
+        cleared += 1;
+      }
+      continue;
+    }
+
+    perDay.set(resolution.day, (perDay.get(resolution.day) ?? 0) + 1);
+    if (anime.airingDay !== resolution.day || anime.airingTime !== resolution.time) {
+      updates.push({ id, day: resolution.day, time: resolution.time });
+    }
+  }
+
+  console.log(`perlu update: ${updates.length} (hapus jadwal basi: ${cleared}, tidak diketahui: ${unknown})`);
   console.log("per hari:", DAY_NAMES.map((name, index) => `${name}=${perDay.get(index) ?? 0}`).join(" "));
-  for (const [id, info] of Array.from(matched.entries()).slice(0, 5)) {
-    console.log(`  contoh: ${byId.get(id)?.titles[0] ?? id} -> ${DAY_NAMES[info.day]} ${info.time}`);
+  for (const update of updates.slice(0, 5)) {
+    const anime = byId.get(update.id);
+    const label = update.day === null ? "(dihapus)" : `${DAY_NAMES[update.day]} ${update.time}`;
+    console.log(`  contoh: ${anime?.titles[0] ?? update.id} -> ${label}`);
   }
 
   if (DRY || OFFLINE) {
