@@ -39,6 +39,11 @@ const LIMIT_ARG = (() => {
   const parsed = index >= 0 ? Number(process.argv[index + 1]) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 })();
+const STALE_HOURS_ARG = (() => {
+  const index = process.argv.indexOf("--if-stale");
+  const parsed = index >= 0 ? Number(process.argv[index + 1]) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+})();
 
 const ANILIST_URL = "https://graphql.anilist.co";
 const PAGE_SIZE = 50;
@@ -340,6 +345,19 @@ interface Update {
 }
 
 async function main(): Promise<void> {
+  if (STALE_HOURS_ARG && !OFFLINE && !DRY) {
+    const check = createAnimeHubTursoClient();
+    await ensureTursoSchema(check);
+    const result = await check.execute("SELECT MAX(airing_updated_at) AS latest FROM anime");
+    check.close();
+    const latest = Number(result.rows[0]?.latest ?? 0);
+    const ageHours = latest > 0 ? (Date.now() / 1000 - latest) / 3600 : Infinity;
+    if (ageHours < STALE_HOURS_ARG) {
+      console.log(`jadwal masih segar (${ageHours.toFixed(1)} jam), lewati sinkronisasi`);
+      return;
+    }
+  }
+
   const candidates = OFFLINE ? await loadFromSnapshot() : await loadFromDatabase();
   console.log(`kandidat anime tayang: ${candidates.length}`);
 

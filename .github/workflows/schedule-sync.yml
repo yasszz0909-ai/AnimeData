@@ -4,14 +4,9 @@ name: AnimeHub Schedule Sync
 # Jalan harian 01:30 WIB (18:30 UTC) supaya snapshot 06:00 WIB sudah memuatnya.
 # Database diambil dari dan dikembalikan ke branch db-backup (tanpa secret Turso).
 on:
-  schedule:
-    - cron: "30 18 * * *"
+  # Jadwal harian kini dijalankan di dalam collect-db.yml (memegang kunci database).
+  # Workflow ini hanya untuk menjalankan sinkronisasi manual bila perlu.
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - scripts/sync-schedule.ts
-      - .github/workflows/schedule-sync.yml
 
 concurrency:
   group: animehub-collect-github-db

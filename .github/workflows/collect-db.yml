@@ -234,6 +234,18 @@ jobs:
           npx tsx scripts/auto-repair.ts --apply
           echo "auto repair exit: $?"
 
+      # Sinkron jadwal tayang dari AniList. Dilakukan di sini karena collect
+      # memegang kunci database (workflow terpisah selalu kalah antrean).
+      - name: Sinkron jadwal tayang (AniList)
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/sync-schedule.ts --if-stale 12
+          echo "schedule sync exit: $?"
+
       - name: Simpan database ke branch db-backup
         if: always()
         shell: bash
