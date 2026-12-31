@@ -73,6 +73,16 @@ jobs:
       - name: Hitung ulang status publikasi
         run: npx tsx scripts/recompute-publications-turso.ts
 
+      - name: Cek integritas SQLite
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/sqlite-check.ts
+          echo "sqlite check exit: $?"
+
       - name: Simpan database ke branch db-backup
         shell: bash
         run: |

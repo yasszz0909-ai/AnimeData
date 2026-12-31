@@ -258,6 +258,16 @@ jobs:
           npx tsx scripts/sync-schedule.ts --if-stale 12
           echo "schedule sync exit: $?"
 
+      - name: Cek integritas SQLite
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/sqlite-check.ts
+          echo "sqlite check exit: $?"
+
       - name: Simpan database ke branch db-backup
         if: always()
         shell: bash
