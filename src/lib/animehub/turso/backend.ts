@@ -338,6 +338,34 @@ export async function requeueDiscoveryPage(
   return result.rowsAffected > 0;
 }
 
+let lastQuarantineLog = "";
+
+/**
+ * Sumber yang sedang diblokir (mayoritas kegagalan terakhir berupa 403/429)
+ * tidak perlu memakan jatah klaim. Job-nya dibiarkan QUEUED; setelah jendela
+ * 30 menit lewat tanpa pembaruan, sumber itu otomatis dicoba lagi.
+ */
+async function quarantinedSources(executor: QueryExecutor): Promise<string[]> {
+  const result = await executor.execute({
+    sql: `SELECT source_key,
+                 COUNT(*) AS total,
+                 SUM(CASE WHEN last_error LIKE '%(403)%'
+                            OR last_error LIKE '%(429)%'
+                            OR last_error LIKE '%fetch failed%'
+                          THEN 1 ELSE 0 END) AS blocked
+          FROM jobs
+          WHERE status = 'QUEUED' AND attempts > 0
+            AND last_error IS NOT NULL
+            AND updated_at >= ?
+          GROUP BY source_key
+          HAVING COUNT(*) >= 30 AND blocked * 10 >= COUNT(*) * 7`,
+    args: [Date.now() - 30 * 60 * 1000],
+  });
+  return result.rows
+    .map((row) => String(row.source_key))
+    .filter((sourceKey) => /^[a-z0-9_]+$/i.test(sourceKey));
+}
+
 export async function claimJobs(
   executor: QueryExecutor,
   args: {
@@ -357,6 +385,25 @@ export async function claimJobs(
   const sourceKeys = args.sourceKeys
     ?.map((sourceKey) => sourceKey.trim())
     .filter(Boolean);
+
+  // Karantina hanya berlaku bila masih ada sumber lain yang bisa dikerjakan.
+  let quarantined = await quarantinedSources(executor);
+  if (sourceKeys?.length) {
+    const healthy = sourceKeys.filter((sourceKey) => !quarantined.includes(sourceKey));
+    if (healthy.length === 0) quarantined = [];
+  }
+  const quarantineList = quarantined.map((sourceKey) => `'${sourceKey}'`).join(",");
+  const quarantineKey = quarantined.join(",");
+  if (quarantineKey !== lastQuarantineLog) {
+    lastQuarantineLog = quarantineKey;
+    console.log(`[claim] karantina sumber: ${quarantineKey || "tidak ada"}`);
+  }
+  const quarantineFilter = quarantineList
+    ? ` AND source_key NOT IN (${quarantineList})`
+    : "";
+  const quarantineFilterJ = quarantineList
+    ? ` AND j.source_key NOT IN (${quarantineList})`
+    : "";
 
   const sourceFilter = sourceKeys?.length
     ? ` AND source_key IN (${sourceKeys.map(() => "?").join(",")})`
@@ -380,7 +427,7 @@ export async function claimJobs(
     FROM (
       SELECT id, lease_until, type
       FROM jobs
-      WHERE status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?${sourceFilter}
+      WHERE status = 'RUNNING' AND lease_until IS NOT NULL AND lease_until <= ?${sourceFilter}${quarantineFilter}
       ORDER BY lease_until ASC
       LIMIT ?
     )
@@ -392,7 +439,7 @@ export async function claimJobs(
     FROM (
       SELECT id, next_run_at, type
       FROM jobs
-      WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}
+      WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}${quarantineFilter}
         AND NOT EXISTS (
           SELECT 1 FROM anime_sources s
           JOIN anime a ON a.id = s.anime_id
@@ -409,7 +456,7 @@ export async function claimJobs(
     FROM (
       SELECT id, next_run_at, type
       FROM jobs
-      WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}
+      WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}${quarantineFilter}
       ORDER BY next_run_at ASC
       LIMIT ?
     )
@@ -429,7 +476,7 @@ export async function claimJobs(
         SELECT j.id, j.next_run_at, j.type, j.payload, a.publication_status AS publication_status
         FROM jobs j
         LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
-        WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}
+        WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}${quarantineFilterJ}
         ORDER BY CASE WHEN a.publication_status = 'PLAYABLE' THEN 1 ELSE 0 END,
                  j.next_run_at ASC
         LIMIT 1500
