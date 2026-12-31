@@ -257,6 +257,39 @@ jobs:
           npx tsx scripts/auto-repair.ts --apply
           echo "auto repair exit: $?"
 
+      # Isi celah metadata di dalam collect: workflow terpisah (enrich) hampir
+      # selalu dibatalkan karena fenomena "pending diganti yang baru" pada
+      # concurrency group yang sama.
+      - name: Isi metadata dari dataset offline
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          if [ ! -s data/anime-offline-database.json ]; then
+            curl -sSL -f -m 120 -o data/anime-offline-database.json \
+              "https://github.com/manami-project/anime-offline-database/releases/latest/download/anime-offline-database-minified.json"
+          fi
+          if [ -s data/anime-offline-database.json ]; then
+            npx tsx scripts/enrich-metadata.ts data/anime-offline-database.json
+            echo "enrich offline exit: $?"
+          else
+            echo "dataset offline tidak tersedia, lewati"
+          fi
+
+      - name: Isi metadata dari AniList
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          ANILIST_LIMIT: "100"
+          ANILIST_DELAY_MS: "800"
+        run: |
+          set +e
+          npx tsx scripts/enrich-anilist.ts
+          echo "enrich anilist exit: $?"
+
       # Sinkron jadwal tayang dari AniList. Dilakukan di sini karena collect
       # memegang kunci database (workflow terpisah selalu kalah antrean).
       - name: Sinkron jadwal tayang (AniList)
