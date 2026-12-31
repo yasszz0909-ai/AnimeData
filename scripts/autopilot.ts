@@ -65,6 +65,7 @@ const COOLDOWN: Record<string, number> = {
   "status-report.yml": 60,
   "enrich-metadata.yml": 360,
   "probe-candidates.yml": 720,
+  "source-repair.yml": 120,
 };
 
 async function api(path: string, init: RequestInit = {}): Promise<Response | null> {
@@ -370,8 +371,8 @@ async function main() {
   }
 
   // --- Tindakan -------------------------------------------------------------
-  async function trigger(workflow: string, reason: string) {
-    if (inFlight) {
+  async function trigger(workflow: string, reason: string, allowWhileRunning = false) {
+    if (inFlight && !allowWhileRunning) {
       decisions.actions.push({ workflow, reason, ok: false, skipped: "running" });
       return;
     }
@@ -403,6 +404,12 @@ async function main() {
       await trigger("snapshot.yml", "segarkan katalog");
       await trigger("status-report.yml", "segarkan laporan");
     }
+  }
+
+  // Sumber yang sedang rusak/blokir diperbaiki terlepas dari antrean kolektor
+  // (workflow-nya memakai grup concurrency yang sama sehingga otomatis mengantre).
+  if (degraded.length > 0) {
+    await trigger("source-repair.yml", "sumber bermasalah", true);
   }
 
   // --- Issue pemeliharaan ---------------------------------------------------

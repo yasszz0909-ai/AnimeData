@@ -187,6 +187,17 @@ jobs:
                 if (v === undefined || v === null) continue;
                 out.push(`${env}=${Array.isArray(v) ? v.join(",") : v}`);
               }
+              const baseUrlEnv = {
+                kuramanime: "KURAMANIME_BASE_URL",
+                kuronime: "KURONIME_BASE_URL",
+                otakudesu: "OTAKUDESU_BASE_URL",
+                oploverz: "OPLOVERZ_SITE_URL",
+                samehadaku: "SAMEHADAKU_BASE_URL",
+              };
+              for (const [key, env] of Object.entries(baseUrlEnv)) {
+                const v = c.sourceBaseUrls && c.sourceBaseUrls[key];
+                if (typeof v === "string" && v) out.push(`${env}=${v}`);
+              }
               if (out.length) fs.appendFileSync(process.env.GITHUB_ENV, out.join("\n") + "\n");
               console.log("[config] " + out.join(" | "));
             '
