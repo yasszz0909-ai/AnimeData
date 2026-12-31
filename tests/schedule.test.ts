@@ -31,6 +31,10 @@ test("titleKey menormalkan judul untuk pencocokan", () => {
   assert.equal(titleKey("Kimetsu no Yaiba Sub Indo"), "kimetsu no yaiba");
   assert.equal(titleKey("Pokémon (2023)"), "pokemon 2023");
   assert.equal(titleKey("!!!"), "");
+  // Judul Jepang tidak boleh menyisakan angka saja (dulu "第2クール" -> "2").
+  assert.equal(titleKey("嘆きの亡霊は引退したい 第2クール"), "");
+  assert.equal(titleKey("転生したらスライムだった件 第4期"), "");
+  assert.notEqual(titleKey("Odekake Kozame Season 2"), "2");
 });
 
 test("normalizeAiringTime menerima format valid dan menolak yang tidak valid", () => {

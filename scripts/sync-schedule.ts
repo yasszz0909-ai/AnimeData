@@ -395,6 +395,9 @@ async function main(): Promise<void> {
         time: entry.time,
         status: entry.status || "RELEASING",
       });
+      if ((process.env.DEBUG_IDS ?? "").split(",").includes(anime.id)) {
+        console.log("sweep-match", anime.id, "key=", key, "->", entry.titles.join(" | "), entry.status);
+      }
       break;
     }
   }
@@ -448,6 +451,9 @@ async function main(): Promise<void> {
   for (const [id, resolution] of resolutions) {
     const anime = byId.get(id);
     if (!anime) continue;
+    if ((process.env.DEBUG_IDS ?? "").split(",").includes(id)) {
+      console.log("debug", id, anime.titles.join(" / "), JSON.stringify(resolution));
+    }
 
     if (resolution.kind === "unknown") {
       unknown += 1;

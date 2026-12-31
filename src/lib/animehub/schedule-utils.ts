@@ -16,9 +16,15 @@ export const SCHEDULE_DAY_NAMES = [
 
 export const WIB_OFFSET_SECONDS = 7 * 3600;
 
-/** Bentuk pencarian judul: huruf kecil, tanpa diakritik & tanda baca. */
+/**
+ * Bentuk pencarian judul: huruf kecil, tanpa diakritik & tanda baca.
+ *
+ * Judul non-latin (mis. Jepang) yang setelah dibersihkan hanya menyisakan
+ * angka — "第2クール" -> "2" — WAJIB dianggap kosong. Kalau tidak, kunci "2"
+ * bisa cocok dengan anime lain yang kebetulan bersufiks "2".
+ */
 export function titleKey(value: string): string {
-  return value
+  const key = value
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -26,6 +32,7 @@ export function titleKey(value: string): string {
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  return /[a-z]/.test(key) ? key : "";
 }
 
 /** Ubah epoch detik (UTC) menjadi hari + jam tayang WIB. */
