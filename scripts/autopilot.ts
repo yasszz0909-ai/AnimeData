@@ -42,6 +42,8 @@ interface Decision {
   }[];
   issue?: { number: number; action: "opened" | "closed" | "none" };
   tuning?: Tuning;
+  /** Kegagalan workflow terbaru lengkap dengan step yang gagal. */
+  failures?: { workflow: string; run: number; step: string }[];
 }
 
 const DRY_RUN = process.env.AUTOPILOT_DRY_RUN === "1";
@@ -291,6 +293,43 @@ async function main() {
     decisions.health = "crit";
   }
 
+  // --- Diagnosa kegagalan workflow ------------------------------------------
+  const failures: { workflow: string; run: number; step: string }[] = [];
+  const failedRuns = runs
+    .filter(
+      (r) =>
+        r.conclusion === "failure" &&
+        Date.now() - Date.parse(String(r.updated_at ?? "")) < 6 * 3600000,
+    )
+    .slice(0, 3);
+
+  for (const run of failedRuns) {
+    const jobRes = await api(`/repos/${REPO}/actions/runs/${String(run.id)}/jobs?per_page=20`);
+    const jobBody =
+      jobRes && jobRes.ok ? ((await jobRes.json()) as { jobs?: Json[] }) : null;
+    let stepName = "tidak diketahui";
+    for (const job of jobBody?.jobs ?? []) {
+      const steps = Array.isArray(job.steps) ? (job.steps as Json[]) : [];
+      const failedStep = steps.find((step) => step.conclusion === "failure");
+      if (failedStep) {
+        stepName = String(failedStep.name ?? stepName);
+        break;
+      }
+    }
+    failures.push({
+      workflow: String(run.name ?? "workflow"),
+      run: Number(run.run_number ?? 0),
+      step: stepName,
+    });
+  }
+
+  if (failures.length) {
+    decisions.failures = failures;
+    const unique = [...new Set(failures.map((f) => `${f.workflow} → ${f.step}`))];
+    reasons.push(`kegagalan workflow: ${unique.join(" | ")}`);
+    if (decisions.health === "ok") decisions.health = "warn";
+  }
+
   // --- Sumber bermasalah ----------------------------------------------------
   const sourceHealth: Json[] = Array.isArray(status?.sourceHealth) ? status.sourceHealth : [];
   const degraded: string[] = [];
@@ -456,6 +495,9 @@ async function main() {
       "",
       decisions.actions.length
         ? `Tindakan:\n${decisions.actions.map((a) => `- ${a.workflow ?? "-"} → ${a.ok ? "dispatch" : a.skipped}`).join("\n")}`
+        : "",
+      decisions.failures?.length
+        ? `Kegagalan workflow:\n${decisions.failures.map((f) => `- ${f.workflow} #${f.run} — step "${f.step}"`).join("\n")}`
         : "",
     ].join("\n");
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
