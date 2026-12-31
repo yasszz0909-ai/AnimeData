@@ -16,7 +16,7 @@ const SQL = `WITH calc AS (
         WHEN TRIM(COALESCE(a.title, '')) = '' OR TRIM(COALESCE(a.poster_url, '')) = '' THEN 'HIDDEN'
         WHEN a.source_status = 'UPCOMING' THEN 'COMING_SOON'
         WHEN TRIM(COALESCE(a.type, '')) = '' THEN 'HIDDEN'
-        WHEN a.source_status = 'COMPLETED' AND TRIM(COALESCE(a.synopsis, '')) = '' THEN 'HIDDEN'
+        -- Sinopsis tidak memblokir publikasi (selaras dengan backend.ts).
         WHEN NOT EXISTS (
           SELECT 1 FROM episodes e
           WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL

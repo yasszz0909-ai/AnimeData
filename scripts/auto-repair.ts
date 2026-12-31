@@ -417,7 +417,6 @@ async function recomputePublication(
             WHEN TRIM(COALESCE(a.title, '')) = '' OR TRIM(COALESCE(a.poster_url, '')) = '' THEN 'HIDDEN'
             WHEN a.source_status = 'UPCOMING' THEN 'COMING_SOON'
             WHEN TRIM(COALESCE(a.type, '')) = '' THEN 'HIDDEN'
-            WHEN a.source_status = 'COMPLETED' AND TRIM(COALESCE(a.synopsis, '')) = '' THEN 'HIDDEN'
             WHEN NOT EXISTS (
               SELECT 1 FROM episodes e
               WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
@@ -610,6 +609,33 @@ async function main() {
                 WHERE a.publication_status = 'PLAYABLE' AND NOT EXISTS (
                   SELECT 1 FROM episodes e WHERE e.anime_id = a.id AND e.status = 'VERIFIED'
                 )
+                ORDER BY a.updated_at ASC LIMIT ?`,
+          args: [limit],
+        });
+        await recomputePublication(
+          client,
+          finding.category,
+          rows.rows.map((row) => String(row.id)),
+        );
+      } else if (finding.category === "hidden_but_publishable") {
+        const rows = await client.execute({
+          sql: `SELECT a.id FROM anime a
+                WHERE a.publication_status = 'HIDDEN'
+                  AND COALESCE(a.content_policy, '') <> 'blocked'
+                  AND TRIM(COALESCE(a.title, '')) <> ''
+                  AND TRIM(COALESCE(a.poster_url, '')) <> ''
+                  AND COALESCE(a.source_status, '') <> 'UPCOMING'
+                  AND TRIM(COALESCE(a.type, '')) <> ''
+                  AND NOT EXISTS (
+                    SELECT 1 FROM episodes e
+                    WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
+                      AND (e.number <> CAST(e.number AS INTEGER) OR e.number < 1)
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM episodes e
+                    WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
+                      AND e.status = 'VERIFIED'
+                  )
                 ORDER BY a.updated_at ASC LIMIT ?`,
           args: [limit],
         });

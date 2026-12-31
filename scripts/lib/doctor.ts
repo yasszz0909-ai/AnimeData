@@ -330,6 +330,48 @@ export async function scanAnomalies(
     });
   }
 
+  // 8b. Anime HIDDEN yang sebenarnya sudah memenuhi syarat publikasi.
+  //     Terjadi kalau aturan publikasi berubah atau metadata dilengkapi
+  //     setelah episode terakhir diverifikasi tanpa ada pemicu recompute.
+  {
+    const where = `a.publication_status = 'HIDDEN'
+      AND COALESCE(a.content_policy, '') <> 'blocked'
+      AND TRIM(COALESCE(a.title, '')) <> ''
+      AND TRIM(COALESCE(a.poster_url, '')) <> ''
+      AND COALESCE(a.source_status, '') <> 'UPCOMING'
+      AND TRIM(COALESCE(a.type, '')) <> ''
+      AND NOT EXISTS (
+        SELECT 1 FROM episodes e
+        WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
+          AND (e.number <> CAST(e.number AS INTEGER) OR e.number < 1)
+      )
+      AND EXISTS (
+        SELECT 1 FROM episodes e
+        WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
+          AND e.status = 'VERIFIED'
+      )`;
+    const total = await count(
+      client,
+      `SELECT COUNT(*) AS n FROM anime a WHERE ${where}`,
+    );
+    const list = await samples(
+      client,
+      `SELECT a.slug AS target, 'HIDDEN padahal sudah memenuhi syarat' AS detail
+       FROM anime a WHERE ${where} ORDER BY a.updated_at ASC LIMIT ?`,
+      [sampleLimit],
+      sampleLimit,
+    );
+    findings.push({
+      category: "hidden_but_publishable",
+      label: "Anime HIDDEN padahal sudah memenuhi syarat publikasi",
+      severity: "warning",
+      count: total,
+      samples: list,
+      repair: "recompute-publication",
+      destructive: false,
+    });
+  }
+
   // 9. Baris yatim.
   {
     const episodes = await count(

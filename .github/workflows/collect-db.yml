@@ -181,7 +181,7 @@ jobs:
           # Nilai bawaan; bisa ditimpa oleh runtime.json di branch `config`.
           {
             echo "WORKER_CONCURRENCY=24"
-            echo "WORKER_MAX_JOBS=2000"
+            echo "WORKER_MAX_JOBS=4000"
             echo "WORKER_MAX_RUNTIME_MS=3300000"
             echo "WORKER_LEASE_MS=900000"
             echo "WORKER_MAX_ATTEMPTS=8"

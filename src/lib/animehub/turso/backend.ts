@@ -463,31 +463,49 @@ export async function claimJobs(
     UNION ALL
     SELECT id, priority, sort_key, type
     FROM (
-      SELECT j.id AS id,
-             CASE WHEN j.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
-             j.next_run_at AS sort_key,
-             j.type AS type,
-             json_extract(j.payload, '$.animeId') AS anime_id,
-             ROW_NUMBER() OVER (
-               PARTITION BY json_extract(j.payload, '$.animeId')
-               ORDER BY j.next_run_at ASC, j.id ASC
-             ) AS rn
+      -- Dedup per anime DULU, baru batasi jumlahnya. Sebelumnya LIMIT 1500
+      -- dijalankan sebelum ROW_NUMBER(), sehingga satu anime dengan banyak
+      -- episode bisa menghabiskan seluruh kuota dan hanya ~140 anime yang
+      -- benar-benar maju per putaran worker.
+      SELECT v.id, v.priority, v.sort_key, v.type
       FROM (
-        SELECT j.id, j.next_run_at, j.type, j.payload, a.publication_status AS publication_status
-        FROM jobs j
-        LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
-        WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}${quarantineFilterJ}
-        ORDER BY CASE WHEN a.publication_status = 'PLAYABLE' THEN 1 ELSE 0 END,
-                 j.next_run_at ASC
-        LIMIT 1500
-      ) j
-    ) v
-    WHERE v.rn = 1
-      AND NOT EXISTS (
-        SELECT 1 FROM jobs r
-        WHERE r.status = 'RUNNING' AND r.type = 'verify'
-          AND json_extract(r.payload, '$.animeId') = v.anime_id
-      )
+        SELECT j.id AS id,
+               CASE WHEN j.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
+               j.next_run_at AS sort_key,
+               j.type AS type,
+               j.anime_id AS anime_id,
+               ROW_NUMBER() OVER (
+                 PARTITION BY j.anime_id
+                 ORDER BY j.next_run_at ASC, j.id ASC
+               ) AS rn
+        FROM (
+          SELECT j.id, j.next_run_at, j.type, j.payload,
+                 a.publication_status AS publication_status,
+                 json_extract(j.payload, '$.animeId') AS anime_id
+          FROM jobs j
+          LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
+          WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}${quarantineFilterJ}
+            -- Anime HIDDEN tanpa poster/tipe belum mungkin tampil walau
+            -- episodenya terverifikasi; jangan buang kuota verify untuk itu.
+            AND (
+              COALESCE(a.publication_status, '') <> 'HIDDEN'
+              OR (
+                TRIM(COALESCE(a.title, '')) <> ''
+                AND TRIM(COALESCE(a.poster_url, '')) <> ''
+                AND TRIM(COALESCE(a.type, '')) <> ''
+              )
+            )
+        ) j
+      ) v
+      WHERE v.rn = 1
+        AND NOT EXISTS (
+          SELECT 1 FROM jobs r
+          WHERE r.status = 'RUNNING' AND r.type = 'verify'
+            AND json_extract(r.payload, '$.animeId') = v.anime_id
+        )
+      ORDER BY v.priority ASC, v.sort_key ASC, v.id ASC
+      LIMIT 1500
+    ) z
   ), picked AS (
     SELECT id FROM candidates${typeFilter}
     ORDER BY priority ASC, sort_key ASC, id ASC
