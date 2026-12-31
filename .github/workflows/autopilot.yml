@@ -1,0 +1,56 @@
+name: AnimeData Autopilot
+
+# Dokter otomatis: mendeteksi pipeline macet / gagal / sumber bermasalah lalu
+# men-dispatch workflow yang relevan (dengan cooldown). Lihat scripts/autopilot.ts.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: animehub-autopilot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+jobs:
+  autopilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Jalankan autopilot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          AUTOPILOT_OUT: reports/autopilot
+        run: npx tsx scripts/autopilot.ts
+
+      - name: Simpan state ke branch reports/autopilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report-repo
+          git init -q report-repo
+          cd report-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          cp ../reports/autopilot/state.json .
+          cp ../reports/autopilot/last-decision.json .
+          git add state.json last-decision.json
+          git commit -q -m "chore(autopilot): state $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/reports/autopilot
