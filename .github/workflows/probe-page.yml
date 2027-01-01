@@ -35,6 +35,10 @@ jobs:
           grep -oE 'href="[^"]*(${{ inputs.pattern }})[^"]*"' /tmp/page.html | sort -u | head -30
           echo "--- og/meta ---"
           grep -oiE '<meta[^>]+(og:title|og:type)[^>]*>' /tmp/page.html | head -5
+          echo "--- hitungan token ---"
+          for tok in data-content mirror iframe m3u8 'action:"' 'video-embed' 'player'; do
+            printf "%s=%s\n" "$tok" "$(grep -o "$tok" /tmp/page.html | wc -l)"
+          done
           echo "--- teks (2500) ---"
           sed -e 's/<[^>]*>/ /g' /tmp/page.html | tr -s ' \t\n' ' ' | cut -c1-2500
           echo ""
