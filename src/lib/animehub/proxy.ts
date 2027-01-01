@@ -47,6 +47,17 @@ function useProxy(sourceKey: string, proxy: string): string {
  */
 export function proxyDispatcherFor(sourceKey: string): ProxyAgent | null {
   if (proxies.length === 0) return null;
+  // Utamakan proxy yang sedang aktif untuk sumber ini. Sesi sumber (cookie,
+  // token CSRF, clearance Cloudflare) terikat ke IP keluar; mengganti proxy
+  // pada tiap permintaan membuat rangkaian verifikasi selalu ditolak.
+  const active = activeBySource.get(sourceKey);
+  if (active) {
+    const healthValue = health.get(healthKey(sourceKey, active)) ?? 0;
+    const agent = agents.get(proxyUrl(active));
+    if (agent && healthValue < UNHEALTHY_THRESHOLD) {
+      return agent;
+    }
+  }
   const proxy = selectProxy(sourceKey, false);
   if (!proxy) return null;
   return agents.get(proxyUrl(proxy)) ?? null;
