@@ -1,4 +1,4 @@
-﻿import * as cheerio from "cheerio";
+import * as cheerio from "cheerio";
 
 import {
   OPLOVERZ_API_URL,
@@ -93,6 +93,15 @@ function mapEpisode(series: OploverzSeries, episode: OploverzEpisode): SourceEpi
   };
 }
 
+/** Ambil slug & nomor episode dari URL gaya `/series/<slug>/episode/<n>` milik host mana pun. */
+function parseOploverzEpisodeUrl(
+  url: string
+): { slug: string; number: string } | null {
+  const match = url.match(/\/series\/([^/?#]+)\/episode\/([^/?#]+)/i);
+  if (!match) return null;
+  return { slug: decodeURIComponent(match[1]), number: decodeURIComponent(match[2]) };
+}
+
 export class OploverzAdapter implements AnimeSourceAdapter {
   source = "oploverz";
   private readonly client = new SourceHttpClient(undefined, undefined, "oploverz");
@@ -178,15 +187,47 @@ export class OploverzAdapter implements AnimeSourceAdapter {
     episodeUrl: string,
     onProgress?: (stage: string) => void
   ): Promise<SourceEpisodeResolution> {
-    onProgress?.("membaca halaman episode Oploverz");
-    const html = await this.client.requestText(episodeUrl, { headers: { referer: `${OPLOVERZ_SITE_URL}/` } });
-    const $ = cheerio.load(html);
-    const blocks = html.match(/streamUrl\s*:\s*\[([\s\S]*?)\]/g) ?? [];
     const candidates: Array<{ source: string; url: string }> = [];
 
-    for (const block of blocks) {
-      for (const match of block.matchAll(/\{source\s*:\s*["']([^"']+)["']\s*,\s*url\s*:\s*["']([^"']+)["']\s*\}/g)) {
-        candidates.push({ source: cleanText(match[1]), url: match[2].replace(/\\\//g, "/") });
+    // Jalur utama: API JSON Oploverz (host halaman episode lama sudah 404).
+    const parsed = parseOploverzEpisodeUrl(episodeUrl);
+    if (parsed) {
+      onProgress?.("membaca API episode Oploverz");
+      try {
+        const apiUrl = `${OPLOVERZ_API_URL}/api/series/${encodeURIComponent(parsed.slug)}/episodes/${encodeURIComponent(parsed.number)}`;
+        const payload = await this.getJson<{
+          data?: { streamUrl?: Array<{ source?: string | null; url?: string | null }> | null };
+        }>(apiUrl);
+        for (const stream of payload.data?.streamUrl ?? []) {
+          const url = (stream.url ?? "").trim();
+          if (!url) continue;
+          candidates.push({ source: cleanText(stream.source ?? ""), url });
+        }
+      } catch (error) {
+        onProgress?.(
+          `API episode Oploverz gagal: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }
+
+    // Cadangan: baca HTML halaman episode (tema lama yang masih hidup).
+    if (candidates.length === 0) {
+      onProgress?.("membaca halaman episode Oploverz");
+      const html = await this.client.requestText(episodeUrl, {
+        headers: { referer: `${OPLOVERZ_SITE_URL}/` },
+      });
+      cheerio.load(html);
+      const blocks = html.match(/streamUrl\s*:\s*\[([\s\S]*?)\]/g) ?? [];
+
+      for (const block of blocks) {
+        for (const match of block.matchAll(
+          /\{source\s*:\s*["']([^"']+)["']\s*,\s*url\s*:\s*["']([^"']+)["']\s*\}/g
+        )) {
+          candidates.push({
+            source: cleanText(match[1]),
+            url: match[2].replace(/\\\//g, "/"),
+          });
+        }
       }
     }
 
