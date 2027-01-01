@@ -291,8 +291,8 @@ jobs:
         env:
           ANIMEHUB_DATABASE: turso
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
-          ANILIST_LIMIT: "100"
-          ANILIST_DELAY_MS: "800"
+          ANILIST_LIMIT: "250"
+          ANILIST_DELAY_MS: "700"
         run: |
           set +e
           npx tsx scripts/enrich-anilist.ts
