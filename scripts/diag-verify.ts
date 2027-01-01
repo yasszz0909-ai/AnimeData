@@ -73,6 +73,14 @@ for (const row of result.rows) {
         `streamUrl=${/streamUrl/.test(html)} iframe=${/<iframe/i.test(html)} ` +
         `cf=${/just a moment|__cf_chl_|challenge-platform/i.test(html)} title="${title}"`
     );
+    const at = html.indexOf("streamUrl");
+    if (at >= 0) {
+      console.log(`  [snippet] ${html.slice(at, at + 400).replace(/\s+/g, " ")}`);
+    }
+    const playerAt = html.search(/iframe|player|embed/i);
+    if (playerAt >= 0) {
+      console.log(`  [player] ${html.slice(playerAt, playerAt + 200).replace(/\s+/g, " ")}`);
+    }
   } catch (error) {
     console.log(`  [html] gagal: ${(error as Error).message}`);
   }
