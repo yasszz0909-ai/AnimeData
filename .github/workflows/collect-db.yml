@@ -58,11 +58,16 @@ jobs:
         with:
           database: data/animehub.sqlite
 
+      # Reset hanya lewat input workflow_dispatch (sekali pakai). Jangan pakai
+      # variabel repo: nilai permanen akan ikut terbawa ke rantai run otomatis
+      # dan bisa memicu kegagalan berulang. Rantai tidak meneruskan input ini.
       - name: Reset job sumber (opsional)
-        if: inputs.reset_source != '' || vars.RESET_SOURCE != ''
+        if: inputs.reset_source != ''
         shell: bash
         env:
-          RESET_SOURCE: ${{ inputs.reset_source || vars.RESET_SOURCE }}
+          RESET_SOURCE: ${{ inputs.reset_source }}
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
         run: |
           set -euo pipefail
           npx tsx scripts/reset-source-jobs.ts --source="$RESET_SOURCE" --apply
@@ -428,8 +433,11 @@ jobs:
           message: "chore(db): backup"
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # Hanya lanjut bila seluruh run sukses. Dengan always(), kegagalan langkah
+      # awal + backup yang tetap tersimpan bisa memicu rantai kegagalan tiap
+      # ~40 detik tanpa henti. Cron :25/:55 tetap menjadi jaring pengaman.
       - name: Antrekan run kolektor berikutnya (rantai otomatis)
-        if: always() && steps.save.outputs.saved == 'true'
+        if: success() && steps.save.outputs.saved == 'true'
         shell: bash
         run: |
           set +e
@@ -443,7 +451,7 @@ jobs:
       # Event workflow_run tidak selalu muncul untuk run yang dipicu lewat
       # GITHUB_TOKEN, jadi snapshot dipanggil eksplisit di sini.
       - name: Picu snapshot katalog
-        if: always() && steps.save.outputs.saved == 'true'
+        if: success() && steps.save.outputs.saved == 'true'
         shell: bash
         run: |
           set +e
