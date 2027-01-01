@@ -132,6 +132,42 @@ export function parseListItems(html: string, section: SourceSection): SourceAnim
   const items: SourceAnimeListItem[] = [];
   const seen = new Set<string>();
 
+  // Tema baru (otakudesu.or.at): kartu `.bsx` berisi tautan /series/<slug>/
+  // dengan judul di `.tt` dan label episode terakhir di `.ttt`.
+  $(".bsx").each((_, element) => {
+    const anchor = $(element).find("a[href*='/series/']").first();
+    const href = anchor.attr("href") ?? $(element).find("a").first().attr("href");
+    if (!href) return;
+    const sourceUrl = absoluteUrl(href, OTAKUDESU_BASE_URL);
+    if (!sourceUrl) return;
+    if (!/\/series\/[^/]+\/?$/.test(new URL(sourceUrl).pathname)) return;
+    const sourceId = slugFromUrl(sourceUrl);
+    if (!sourceId || seen.has(sourceId)) return;
+    const rawTitle =
+      cleanText($(element).find(".tt").first().text()) ||
+      cleanText(anchor.attr("title") ?? "");
+    const title = stripSubtitleSuffix(rawTitle);
+    if (!title) return;
+    const img = $(element).find("img").first();
+    const posterRaw = img.attr("src") ?? img.attr("data-src");
+    const posterUrl = absoluteUrl(posterRaw, OTAKUDESU_BASE_URL);
+    const latestEpisodeLabel =
+      cleanText($(element).find(".ttt, .otk-ep, .epz").first().text()) || null;
+
+    seen.add(sourceId);
+    items.push({
+      source: "otakudesu",
+      sourceId,
+      sourceUrl,
+      title,
+      posterUrl,
+      sourceStatus: section === "ongoing" ? "ONGOING" : "COMPLETED",
+      latestEpisodeLabel,
+    });
+  });
+
+  if (items.length > 0) return items;
+
   $(".detpost").each((_, element) => {
     const href = $(element).find(".thumb a").first().attr("href");
     if (!href) return;
@@ -229,26 +265,58 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
   }
 
   async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
-    const path = section === "ongoing" ? "ongoing-anime" : "complete-anime";
-    const url = `${this.baseUrl}/${path}/page/${page}/`;
+    const statusParam = section === "ongoing" ? "Ongoing" : "Completed";
+    const url =
+      page <= 1
+        ? `${this.baseUrl}/series/?status=${statusParam}&order=update`
+        : `${this.baseUrl}/series/?page=${page}&status=${statusParam}&order=update`;
     const html = await this.client.requestText(url, {}, { allowEmpty: true });
     const $ = cheerio.load(html);
-    const items = parseListItems(html, section);
-    const hasNextPage = $("a.next.page-numbers").length > 0;
+    let items = parseListItems(html, section);
+    let hasNextPage = $(`a[href*='page=${page + 1}']`).length > 0;
+
+    // Cadangan tema lama bila tema baru tidak menghasilkan item sama sekali.
+    if (items.length === 0) {
+      const path = section === "ongoing" ? "ongoing-anime" : "complete-anime";
+      const legacyUrl = `${this.baseUrl}/${path}/page/${page}/`;
+      const legacyHtml = await this.client.requestText(legacyUrl, {}, { allowEmpty: true });
+      const $legacy = cheerio.load(legacyHtml);
+      items = parseListItems(legacyHtml, section);
+      hasNextPage = $legacy("a.next.page-numbers").length > 0;
+    }
+
     return { items, hasNextPage, page };
   }
 
   async fetchAnimeDetail(slug: string, fallbackStatus: SourceStatus): Promise<SourceAnimeDetail> {
     // Tema baru Otakudesu memakai /series/<slug>/ (tema lama: /anime/<slug>/).
-    const sourceUrl = `${this.baseUrl}/series/${encodeURIComponent(slug)}/`;
+    // Slug lama dari tema lama masih membawa akhiran "-sub-indo"; buang dulu
+    // supaya bisa dipetakan ke slug seri yang sekarang.
+    const cleanSlug = slug
+      .replace(/-subtitle-indonesia$/i, "")
+      .replace(/-sub-indo$/i, "");
+    const sourceUrl = `${this.baseUrl}/series/${encodeURIComponent(cleanSlug)}/`;
     const html = await this.client.requestText(sourceUrl);
     const $ = cheerio.load(html);
+
+    // Penjaga: bila URL salah, situs mengembalikan beranda (judul situs) dan
+    // adapter lama menyimpannya sebagai anime berjudul "Otakudesu". Tolak.
+    if ($(".spe").length === 0 && $(".infozingle p").length === 0) {
+      throw new SourceRequestError("Halaman detail Otakudesu tidak dikenali", sourceUrl);
+    }
 
     const infoTitle = extractInfo($, "Judul");
     const heading = $(".jdlrx h1").first().clone();
     heading.find("span").remove();
+    const pageTitle = cleanText($("title").first().text()).replace(
+      /\s*-\s*OtakuDesu\s*$/i,
+      ""
+    );
     const rawTitle =
-      infoTitle || cleanText(heading.text()) || cleanText($("h1").first().text());
+      infoTitle ||
+      cleanText(heading.text()) ||
+      cleanText($("h1").first().text()) ||
+      pageTitle;
     const title = stripSubtitleSuffix(rawTitle);
     if (!title) {
       throw new SourceRequestError("Judul anime tidak ditemukan", sourceUrl);
@@ -268,9 +336,13 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     };
 
     const posterImg = $(
-      ".single-info .thumb img, .info-left img, .bixbox .thumb img, .fotoanime img"
+      ".single-info .thumb img, .info-left img, .bixbox .thumb img, .fotoanime img, .imgseries img, .thumb img"
     ).first();
-    const posterRaw = posterImg.attr("src") ?? posterImg.attr("data-src");
+    const posterRaw =
+      posterImg.attr("src") ??
+      posterImg.attr("data-src") ??
+      $("meta[property='og:image']").attr("content") ??
+      undefined;
     const posterUrl = absoluteUrl(posterRaw, this.baseUrl);
     const synopsis = cleanText(
       $(".entry-content[itemprop='description'], .sinopc").first().text()
@@ -296,7 +368,7 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
 
     return {
       source: "otakudesu",
-      sourceId: slug,
+      sourceId: cleanSlug,
       sourceUrl,
       title,
       posterUrl,

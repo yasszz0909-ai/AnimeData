@@ -19,7 +19,7 @@ function envUrl(name: string, fallback: string): string {
 
 export const OTAKUDESU_BASE_URL = envUrl(
   "OTAKUDESU_BASE_URL",
-  "https://otakudesu.host",
+  "https://otakudesu.or.at",
 );
 export const OTAKUDESU_ALLOWED_IMAGE_HOSTS = new Set([
   new URL(OTAKUDESU_BASE_URL).host,
@@ -27,6 +27,8 @@ export const OTAKUDESU_ALLOWED_IMAGE_HOSTS = new Set([
   "cdn.otakudesu.host",
   "otakudesu.fit",
   "cdn.otakudesu.fit",
+  "otakudesu.or.at",
+  "cdn.otakudesu.or.at",
 ]);
 
 export const OPLOVERZ_SITE_URL = envUrl("OPLOVERZ_SITE_URL", "https://aku.oploverz.diy");
