@@ -70,3 +70,7 @@ jobs:
           npx tsx scripts/db-query.ts "SELECT CASE WHEN next_run_at <= CAST(strftime('%s','now') AS INTEGER)*1000 THEN 'siap' ELSE 'tertunda' END AS fase, COUNT(*) AS n FROM jobs j WHERE j.type='verify' AND j.status='QUEUED' GROUP BY fase"
           echo "=== diagnosa verify: judul yang sukses verify 24 jam terakhir ==="
           npx tsx scripts/db-query.ts "SELECT a.publication_status, COUNT(*) AS n FROM jobs j JOIN anime a ON a.id=json_extract(j.payload,'\$.animeId') WHERE j.type='verify' AND j.status='DONE' AND j.updated_at > (CAST(strftime('%s','now') AS INTEGER)-86400)*1000 GROUP BY a.publication_status"
+          echo "=== kelengkapan metadata (katalog publik) ==="
+          npx tsx scripts/db-query.ts "SELECT COUNT(*) AS total, SUM(CASE WHEN TRIM(COALESCE(season,''))<>'' THEN 1 ELSE 0 END) AS ada_musim, SUM(CASE WHEN TRIM(COALESCE(studio,''))<>'' THEN 1 ELSE 0 END) AS ada_studio, SUM(CASE WHEN TRIM(COALESCE(trailer_url,''))<>'' THEN 1 ELSE 0 END) AS ada_trailer, SUM(CASE WHEN TRIM(COALESCE(synopsis,''))<>'' THEN 1 ELSE 0 END) AS ada_sinopsis FROM anime WHERE publication_status IN ('PLAYABLE','COMING_SOON')"
+          echo "=== metadata per status publikasi ==="
+          npx tsx scripts/db-query.ts "SELECT publication_status, COUNT(*) AS n, SUM(CASE WHEN TRIM(COALESCE(season,''))<>'' THEN 1 ELSE 0 END) AS musim, SUM(CASE WHEN TRIM(COALESCE(studio,''))<>'' THEN 1 ELSE 0 END) AS studio, SUM(CASE WHEN TRIM(COALESCE(trailer_url,''))<>'' THEN 1 ELSE 0 END) AS trailer FROM anime GROUP BY publication_status"
