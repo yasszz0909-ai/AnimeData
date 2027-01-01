@@ -1,4 +1,4 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createContext, runInContext } from "node:vm";
 
 import * as cheerio from "cheerio";
@@ -257,6 +257,7 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
   private readonly client = new SourceHttpClient(undefined, undefined, "kuramanime");
   private visitorId: string | null = null;
   private authorizationToken: { scriptUrl: string; value: string; expiresAt: number } | null = null;
+  private playerConfig: { scriptUrl: string; value: Record<string, string>; expiresAt: number } | null = null;
 
   async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
     const url = `${KURAMANIME_BASE_URL}/anime?page=${page}`;
@@ -430,6 +431,34 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
     this.client.setCookie("kuramanime_vsid", this.visitorId);
   }
 
+  /**
+   * Konfigurasi player (route token, kunci, dsb.) diambil dari bundle JS situs.
+   * Isinya stabil selama beberapa jam; menyimpannya menghapus satu permintaan
+   * HTTP pada setiap verifikasi episode.
+   */
+  private async loadPlayerConfig(scriptUrl: string): Promise<Record<string, string>> {
+    if (
+      this.playerConfig &&
+      this.playerConfig.scriptUrl === scriptUrl &&
+      this.playerConfig.expiresAt > Date.now()
+    ) {
+      return this.playerConfig.value;
+    }
+    const script = await this.client.requestSessionText(scriptUrl);
+    const envMatch = script.match(/window\.process\s*=\s*\{[\s\S]*?env:\s*\{([\s\S]*?)\}[\s\S]*?\}/);
+    if (!envMatch) throw new SourceRequestError("Konfigurasi player Kuramanime tidak ditemukan", scriptUrl);
+    const env: Record<string, string> = {};
+    for (const match of envMatch[1].matchAll(/(\w+):\s*['"]([^'"]+)['"]/g)) {
+      env[match[1]] = match[2];
+    }
+    this.playerConfig = {
+      scriptUrl,
+      value: env,
+      expiresAt: Date.now() + TOKEN_CACHE_MS,
+    };
+    return env;
+  }
+
   private async loadAuthorizationToken(scriptUrl: string): Promise<string> {
     if (
       this.authorizationToken &&
@@ -494,13 +523,7 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
       ? `${KURAMANIME_BASE_URL}/assets/js/${scriptName}.js`
       : `${KURAMANIME_BASE_URL}/assets/js/app-config-js.js`;
     onProgress?.("membaca konfigurasi player Kuramanime");
-    const script = await this.client.requestSessionText(assetsUrl);
-    const envMatch = script.match(/window\.process\s*=\s*\{[\s\S]*?env:\s*\{([\s\S]*?)\}[\s\S]*?\}/);
-    if (!envMatch) throw new SourceRequestError("Konfigurasi player Kuramanime tidak ditemukan", assetsUrl);
-    const env: Record<string, string> = {};
-    for (const match of envMatch[1].matchAll(/(\w+):\s*['"]([^'"]+)['"]/g)) {
-      env[match[1]] = match[2];
-    }
+    const env = await this.loadPlayerConfig(assetsUrl);
     const authPath = `${env.MIX_PREFIX_AUTH_ROUTE_PARAM ?? ""}${env.MIX_AUTH_ROUTE_PARAM ?? ""}`;
     const tokenId = `${env.MIX_AUTH_KEY ?? ""}:${env.MIX_AUTH_TOKEN ?? ""}`;
     const tokenParam = env.MIX_PAGE_TOKEN_KEY ?? "";

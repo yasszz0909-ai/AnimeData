@@ -96,6 +96,47 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+// Pemutus sirkuit per sumber untuk satu kali proses worker. Sumber yang
+// berturut-turut gagal karena diblokir/mati tidak boleh menghabiskan slot
+// yang seharusnya dipakai sumber sehat. Setelah jeda, sumber dicoba lagi.
+const breaker = new Map<string, { fails: number; until: number }>();
+const BREAKER_THRESHOLD = Number(process.env.WORKER_BREAKER_THRESHOLD ?? 5);
+const BREAKER_COOLDOWN_MS = Number(
+  process.env.WORKER_BREAKER_COOLDOWN_MS ?? 20 * 60 * 1000
+);
+const SOURCE_BLOCK_ERROR =
+  /\((?:400|403|404|429|5\d\d)\)|fetch failed|belum tersedia|Judul anime tidak ditemukan|aborted|waktu pemeriksaan/i;
+
+function breakerAllows(sourceKey: string): boolean {
+  const state = breaker.get(sourceKey);
+  return !state || state.until <= Date.now();
+}
+
+function recordSourceOutcome(sourceKey: string, ok: boolean, message?: string) {
+  if (ok) {
+    breaker.delete(sourceKey);
+    return;
+  }
+  if (!message || !SOURCE_BLOCK_ERROR.test(message)) return;
+  const state = breaker.get(sourceKey) ?? { fails: 0, until: 0 };
+  state.fails += 1;
+  if (state.fails >= BREAKER_THRESHOLD) {
+    state.until = Date.now() + BREAKER_COOLDOWN_MS;
+    state.fails = 0;
+    console.log(
+      `[breaker] ${sourceKey} diistirahatkan ${Math.round(BREAKER_COOLDOWN_MS / 60000)} menit: ${message}`
+    );
+  }
+  breaker.set(sourceKey, state);
+}
+
+function activeSources(): string[] {
+  const pool =
+    SOURCE_ALLOWLIST.size > 0 ? [...SOURCE_ALLOWLIST] : [...SOURCE_ROTATION];
+  const healthy = pool.filter(breakerAllows);
+  return healthy.length > 0 ? healthy : pool;
+}
+
 async function seedInitialJobs() {
   for (const sourceKey of SUPPORTED_SOURCE_KEYS) {
     if (!isSourceAllowed(sourceKey)) continue;
@@ -400,10 +441,11 @@ async function main() {
     ) {
       let jobs: ClaimedJob[] = [];
       const laneType = typeLanes[(slot + round) % typeLanes.length];
+      const pool = activeSources();
       const preferredSource = useRotation
-        ? [SOURCE_ROTATION[(slot + round) % SOURCE_ROTATION.length]]
+        ? [pool[(slot + round) % pool.length]!]
         : SOURCE_ALLOWLIST.size
-          ? [...SOURCE_ALLOWLIST]
+          ? pool
           : undefined;
       round += 1;
       try {
@@ -474,11 +516,13 @@ async function main() {
       try {
         const result = await processJob(job);
         await completeJob(job, "DONE");
+        recordSourceOutcome(job.sourceKey, true);
         processed += 1;
         console.log(`Selesai: ${JSON.stringify(result)}`);
       } catch (error) {
         failed += 1;
         const message = errorMessage(error);
+        recordSourceOutcome(job.sourceKey, false, message);
         console.error(`Gagal ${job.id}: ${message}`);
 
         try {

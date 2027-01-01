@@ -1,6 +1,9 @@
 const sourceMinDelayEnv = Number(process.env.SOURCE_MIN_DELAY_MS ?? "");
+// Jeda minimum yang sah: 100ms. Nilai runtime (mis. 250ms) sebelumnya jatuh
+// ke 1600ms karena ambang 400, sehingga worker 4x lebih lambat dari yang
+// diminta konfigurasi.
 export const SOURCE_MIN_DELAY_MS =
-  Number.isFinite(sourceMinDelayEnv) && sourceMinDelayEnv >= 400
+  Number.isFinite(sourceMinDelayEnv) && sourceMinDelayEnv >= 100
     ? sourceMinDelayEnv
     : 1600;
 export const TICK_BUDGET_MS = 240_000;
