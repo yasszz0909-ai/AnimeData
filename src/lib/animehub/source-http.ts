@@ -23,6 +23,18 @@ export class NoPlayableStreamError extends SourceRequestError {
   }
 }
 
+/** Cloudflare menyajikan halaman tantangan dengan status 200. */
+function isCloudflareChallenge(html: string): boolean {
+  if (html.length > 40_000) return false;
+  return (
+    /just a moment/i.test(html) ||
+    /__cf_chl_/i.test(html) ||
+    /cf-browser-verification/i.test(html) ||
+    /Attention Required! \| Cloudflare/i.test(html) ||
+    /challenge-platform/i.test(html)
+  );
+}
+
 function retryAfterMs(value: string | null): number | null {
   if (!value) return null;
   const seconds = Number(value);
@@ -206,6 +218,17 @@ export class SourceHttpClient {
               );
             }
             let text = await response.text();
+            // Halaman tantangan Cloudflare datang dengan status 200 tetapi
+            // tidak berisi konten. Perlakukan sebagai terblokir agar dicoba
+            // lewat proxy/mirror.
+            if (isCloudflareChallenge(text)) {
+              throw new SourceRequestError(
+                `Permintaan sumber gagal (403)`,
+                url,
+                403,
+                null
+              );
+            }
             if (mirror) {
               text = restoreMirroredUrls(text, mirror.hostname, mirror.mirrorHost);
             }
