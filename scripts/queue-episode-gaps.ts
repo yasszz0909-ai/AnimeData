@@ -90,12 +90,14 @@ async function detailCandidates(): Promise<DetailCandidate[]> {
                      WHERE e.anime_id = a.id AND e.is_special = 0 AND e.number IS NOT NULL
                        AND e.status = 'VERIFIED') AS verified
             FROM anime a
-            WHERE a.total_episodes IS NOT NULL AND a.total_episodes > 0
-              AND a.publication_status IN ('HIDDEN', 'PLAYABLE')
+            WHERE a.publication_status IN ('HIDDEN', 'PLAYABLE')
               AND COALESCE(a.content_policy, 'allowed') <> 'blocked'
           ) t
-          WHERE t.regular > 0 AND t.verified < t.total_episodes
-          ORDER BY (t.total_episodes - t.verified) ASC, t.anime_id ASC
+          WHERE t.regular = 0
+             OR (t.total_episodes IS NOT NULL AND t.total_episodes > 0
+                 AND t.verified < t.total_episodes)
+          ORDER BY CASE WHEN t.regular = 0 THEN 0 ELSE 1 END,
+                   (t.total_episodes - t.verified) ASC, t.anime_id ASC
           LIMIT ?`,
     args: [limit * 2],
   });
