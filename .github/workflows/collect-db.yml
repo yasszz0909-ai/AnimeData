@@ -310,6 +310,16 @@ jobs:
           npx tsx scripts/sync-schedule.ts --if-stale 12
           echo "schedule sync exit: $?"
 
+      - name: Isi trailer dari AniList
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/enrich-trailer.ts --limit 200
+          echo "trailer enrich exit: $?"
+
       - name: Cek integritas SQLite
         shell: bash
         env:
