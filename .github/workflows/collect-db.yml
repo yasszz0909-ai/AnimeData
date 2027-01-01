@@ -299,6 +299,18 @@ jobs:
           npx tsx scripts/enrich-anilist.ts
           echo "enrich anilist exit: $?"
 
+      - name: Isi metadata dari Jikan (MyAnimeList)
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          JIKAN_LIMIT: "200"
+          JIKAN_DELAY_MS: "1100"
+        run: |
+          set +e
+          npx tsx scripts/enrich-jikan.ts
+          echo "enrich jikan exit: $?"
+
       # Sinkron jadwal tayang dari AniList. Dilakukan di sini karena collect
       # memegang kunci database (workflow terpisah selalu kalah antrean).
       - name: Sinkron jadwal tayang (AniList)
