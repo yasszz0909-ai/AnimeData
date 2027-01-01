@@ -60,7 +60,8 @@ jobs:
         env:
           ANIMEHUB_DATABASE: turso
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
-          ANILIST_LIMIT: "250"
+          ANILIST_LIMIT: "800"
+          ANILIST_DELAY_MS: "700"
         run: npx tsx scripts/enrich-anilist.ts
 
       - name: Hitung ulang status publikasi
