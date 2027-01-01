@@ -288,6 +288,8 @@ jobs:
           fi
 
       - name: Isi metadata dari AniList
+        timeout-minutes: 12
+        continue-on-error: true
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
@@ -300,6 +302,8 @@ jobs:
           echo "enrich anilist exit: $?"
 
       - name: Isi metadata dari Jikan (MyAnimeList)
+        timeout-minutes: 10
+        continue-on-error: true
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
@@ -314,6 +318,8 @@ jobs:
       # Sinkron jadwal tayang dari AniList. Dilakukan di sini karena collect
       # memegang kunci database (workflow terpisah selalu kalah antrean).
       - name: Sinkron jadwal tayang (AniList)
+        timeout-minutes: 8
+        continue-on-error: true
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
@@ -324,6 +330,8 @@ jobs:
           echo "schedule sync exit: $?"
 
       - name: Isi trailer dari AniList
+        timeout-minutes: 8
+        continue-on-error: true
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
