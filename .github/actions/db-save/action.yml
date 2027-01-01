@@ -9,7 +9,7 @@ inputs:
   message:
     description: Pesan commit.
     required: false
-    default: chore(db): perbarui backup
+    default: "chore(db): perbarui backup"
   token:
     description: Token dengan izin push ke repo.
     required: true

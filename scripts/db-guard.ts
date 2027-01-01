@@ -33,14 +33,13 @@ async function periksa(file: string): Promise<Hasil> {
   if (!existsSync(file)) return { ok: false, messages: [`berkas tidak ada: ${file}`] };
   const client = createClient({ url: fileUrl(file) });
   try {
-    const cepat = await client.execute("PRAGMA quick_check");
-    const first = pesan(cepat.rows as unknown[]);
-    if (first.length === 1 && first[0].toLowerCase() === "ok") {
-      return { ok: true, messages: ["ok"] };
-    }
-    const penuh = await client.execute("PRAGMA integrity_check(10)");
+    // Wajib integrity_check penuh: quick_check tidak memeriksa konsistensi
+    // indeks, padahal kerusakan indeks (SQLITE_CORRUPT_INDEX 779) tetap
+    // membuat UPDATE gagal.
+    const penuh = await client.execute("PRAGMA integrity_check(20)");
     const detail = pesan(penuh.rows as unknown[]);
-    return { ok: false, messages: detail.length > 0 ? detail : first };
+    const ok = detail.length === 1 && detail[0].toLowerCase() === "ok";
+    return { ok, messages: detail.length > 0 ? detail : ["tanpa keluaran"] };
   } catch (error) {
     return { ok: false, messages: [error instanceof Error ? error.message : String(error)] };
   } finally {
