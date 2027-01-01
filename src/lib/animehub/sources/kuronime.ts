@@ -1,4 +1,4 @@
-﻿import * as cheerio from "cheerio";
+import * as cheerio from "cheerio";
 
 import { KURONIME_BASE_URL, STREAM_URL_TTL_MS } from "../config";
 import type {
@@ -209,18 +209,33 @@ export class KuronimeAdapter implements AnimeSourceAdapter {
     const html = await this.client.requestText(episodeUrl);
     const data = pageDataFromHtml(html);
     const servers = data?.props?.episode?.servers ?? [];
-    if (servers.length === 0) {
+    const rawUrls: string[] = [];
+    for (const server of servers) {
+      const raw =
+        (typeof server.url === "string" && server.url) ||
+        (typeof server.embedUrl === "string" && server.embedUrl) ||
+        (typeof server.link === "string" && server.link) ||
+        "";
+      if (raw) rawUrls.push(raw);
+    }
+    if (rawUrls.length === 0) {
+      // Halaman episode kadang tidak lagi mengirim daftar server di data
+      // halaman. Ambil iframe yang tertanam langsung supaya judul tetap
+      // bisa divertifikasi.
+      const $page = cheerio.load(html);
+      $page("iframe").each((_, element) => {
+        const src =
+          $page(element).attr("src") ?? $page(element).attr("data-src") ?? "";
+        if (src) rawUrls.push(src);
+      });
+    }
+    if (rawUrls.length === 0) {
       throw new NoPlayableStreamError("Server player Kuronime belum tersedia", episodeUrl);
     }
 
     let lastError: unknown;
-    for (const server of servers) {
+    for (const rawUrl of rawUrls) {
       try {
-        const rawUrl =
-          (typeof server.url === "string" && server.url) ||
-          (typeof server.embedUrl === "string" && server.embedUrl) ||
-          (typeof server.link === "string" && server.link) ||
-          "";
         if (!rawUrl) continue;
         const embedUrl = absoluteUrl(rawUrl, episodeUrl);
         if (!embedUrl) continue;
