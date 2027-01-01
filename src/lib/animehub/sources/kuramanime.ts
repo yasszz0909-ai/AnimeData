@@ -545,7 +545,32 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
 
     let lastError: unknown;
     let tokenMayBeStale = false;
-    for (const server of servers) {
+    // Rangkaian token -> tandai -> player untuk satu server bisa memakan
+    // puluhan detik saat lewat proxy. Batasi jumlah server yang dicoba per
+    // verifikasi supaya satu episode tidak menghabiskan seluruh anggaran waktu
+    // worker; server yang paling sering berhasil dicoba lebih dulu.
+    const maxServers = Math.max(
+      1,
+      Math.min(servers.length, Number(process.env.KURAMANIME_MAX_SERVERS ?? 4))
+    );
+    const serverRank = (value: string): number => {
+      const order = [
+        "kuramadrive",
+        "kuramadrive-v2",
+        "mega",
+        "filemoon",
+        "streamwish",
+        "filelions",
+        "streamtape",
+        "vidguard",
+      ];
+      const index = order.indexOf(value);
+      return index === -1 ? order.length : index;
+    };
+    const candidateServers = [...servers]
+      .sort((left, right) => serverRank(left.value) - serverRank(right.value))
+      .slice(0, maxServers);
+    for (const server of candidateServers) {
       try {
         onProgress?.(`meminta token server ${server.value}`);
         const headers: Record<string, string> = {
