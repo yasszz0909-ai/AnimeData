@@ -104,8 +104,11 @@ const BREAKER_THRESHOLD = Number(process.env.WORKER_BREAKER_THRESHOLD ?? 5);
 const BREAKER_COOLDOWN_MS = Number(
   process.env.WORKER_BREAKER_COOLDOWN_MS ?? 20 * 60 * 1000
 );
+// Hanya gangguan tingkat sumber (diblokir / kena batas laju / jaringan) yang
+// boleh membuka breaker. Error tingkat item (404, 400, "judul tidak ditemukan",
+// "server belum tersedia") tidak boleh menghentikan seluruh sumber.
 const SOURCE_BLOCK_ERROR =
-  /\((?:400|403|404|429|5\d\d)\)|fetch failed|belum tersedia|Judul anime tidak ditemukan|aborted|waktu pemeriksaan/i;
+  /\((?:403|429|5\d\d)\)|fetch failed|aborted|waktu pemeriksaan/i;
 
 function breakerAllows(sourceKey: string): boolean {
   const state = breaker.get(sourceKey);

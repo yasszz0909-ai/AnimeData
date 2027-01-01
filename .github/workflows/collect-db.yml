@@ -210,6 +210,8 @@ jobs:
                 sourceConcurrency: "SOURCE_CONCURRENCY",
                 sourceAllowlist: "WORKER_SOURCE_ALLOWLIST",
                 sourceRotation: "WORKER_SOURCE_ROTATION",
+                breakerThreshold: "WORKER_BREAKER_THRESHOLD",
+                breakerCooldownMs: "WORKER_BREAKER_COOLDOWN_MS",
               };
               const out = [];
               for (const [key, env] of Object.entries(map)) {
