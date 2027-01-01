@@ -11,7 +11,7 @@ import type {
   SourceMirrorDescriptor,
   SourceSection,
 } from "../adapter";
-import { verifyEmbedPage } from "../embeds";
+import { resolveEmbedMedia, verifyEmbedPage } from "../embeds";
 import {
   NoPlayableStreamError,
   SourceHttpClient,
@@ -166,30 +166,47 @@ export function parseEpisodeList($: cheerio.CheerioAPI): SourceEpisodeListItem[]
   const episodes: SourceEpisodeListItem[] = [];
   const seen = new Set<string>();
 
-  $(".episodelist ul li a").each((_, anchor) => {
-    const href = $(anchor).attr("href");
-    if (!href || !href.includes("/episode/")) return;
-    const sourceUrl = absoluteUrl(href, OTAKUDESU_BASE_URL);
-    if (!sourceUrl) return;
-    const sourceId = slugFromUrl(sourceUrl);
-    if (!sourceId || seen.has(sourceId)) return;
-    const title = cleanText($(anchor).text());
-    const number = parseEpisodeNumber(title, sourceUrl);
-    if (number === null) return;
-    const kind: EpisodeKind = parseEpisodeKind(title);
-    const li = $(anchor).closest("li");
-    const date = parseIndonesianDate(li.find(".zeebr").first().text());
+  // Tema lama: .episodelist (URL /episode/<slug>/).
+  // Tema baru (otakudesu.fit): .eplister dengan URL ...-episode-<n>...
+  const collect = (anchors: ReturnType<cheerio.CheerioAPI>) => {
+    anchors.each((_, anchor) => {
+      const node = $(anchor);
+      const href = node.attr("href");
+      if (!href) return;
+      if (!href.includes("/episode/") && !/-episode-/i.test(href)) return;
+      const sourceUrl = absoluteUrl(href, OTAKUDESU_BASE_URL);
+      if (!sourceUrl) return;
+      const sourceId = slugFromUrl(sourceUrl);
+      if (!sourceId || seen.has(sourceId)) return;
+      const li = node.closest("li");
+      const numberLabel = cleanText(li.find(".epl-num").first().text());
+      const title =
+        cleanText(node.find(".epl-title").first().text()) ||
+        cleanText(node.text()) ||
+        cleanText(node.attr("title") ?? "");
+      const number = parseEpisodeNumber(numberLabel || title, sourceUrl);
+      if (number === null) return;
+      const kind: EpisodeKind = parseEpisodeKind(title);
+      const date = parseIndonesianDate(
+        li.find(".zeebr, .epl-date").first().text()
+      );
 
-    seen.add(sourceId);
-    episodes.push({
-      sourceId,
-      sourceUrl,
-      title,
-      number,
-      kind,
-      airedAt: date,
+      seen.add(sourceId);
+      episodes.push({
+        sourceId,
+        sourceUrl,
+        title: title || `Episode ${number}`,
+        number,
+        kind,
+        airedAt: date,
+      });
     });
-  });
+  };
+
+  collect($(".episodelist ul li a, .eplister ul li a"));
+  if (episodes.length === 0) {
+    collect($("a[href*='-episode-']"));
+  }
 
   return episodes.sort((left, right) => left.number - right.number);
 }
@@ -215,34 +232,59 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
   }
 
   async fetchAnimeDetail(slug: string, fallbackStatus: SourceStatus): Promise<SourceAnimeDetail> {
-    const sourceUrl = `${this.baseUrl}/anime/${encodeURIComponent(slug)}/`;
+    // Tema baru Otakudesu memakai /series/<slug>/ (tema lama: /anime/<slug>/).
+    const sourceUrl = `${this.baseUrl}/series/${encodeURIComponent(slug)}/`;
     const html = await this.client.requestText(sourceUrl);
     const $ = cheerio.load(html);
 
     const infoTitle = extractInfo($, "Judul");
     const heading = $(".jdlrx h1").first().clone();
     heading.find("span").remove();
-    const rawTitle = infoTitle || heading.text();
+    const rawTitle =
+      infoTitle || cleanText(heading.text()) || cleanText($("h1").first().text());
     const title = stripSubtitleSuffix(rawTitle);
     if (!title) {
       throw new SourceRequestError("Judul anime tidak ditemukan", sourceUrl);
     }
 
-    const posterRaw = $(".fotoanime img").first().attr("src") ??
-      $(".fotoanime img").first().attr("data-src");
+    // Tema baru menaruh info di satu blok ".spe" berbentuk
+    // "Status: ... Studio: ... Released: ... Season: ... Type: ... Episodes: ...".
+    const spe = cleanText($(".spe").first().text()).replace(/\s+/g, " ");
+    const speField = (label: string): string => {
+      const match = spe.match(
+        new RegExp(
+          `${label}\\s*:\\s*(.+?)(?=\\s+(?:Status|Studio|Released|Season|Type|Duration|Score|Producer|Total Episode|Episodes|Rating):|$)`,
+          "i"
+        )
+      );
+      return match?.[1]?.trim() ?? "";
+    };
+
+    const posterImg = $(
+      ".single-info .thumb img, .info-left img, .bixbox .thumb img, .fotoanime img"
+    ).first();
+    const posterRaw = posterImg.attr("src") ?? posterImg.attr("data-src");
     const posterUrl = absoluteUrl(posterRaw, this.baseUrl);
-    const synopsis = cleanText($(".sinopc").text());
-    const type = extractInfo($, "Tipe") || null;
-    const statusText = extractInfo($, "Status");
+    const synopsis = cleanText(
+      $(".entry-content[itemprop='description'], .sinopc").first().text()
+    );
+    const type = extractInfo($, "Tipe") || speField("Type") || null;
+    const statusText = extractInfo($, "Status") || speField("Status");
     const sourceStatus = normalizeSourceStatus(statusText, fallbackStatus);
-    const totalEpisodes = parseTotalEpisodes(extractInfo($, "Total Episode"));
-    const releaseDate = extractInfo($, "Tanggal Rilis");
+    const totalEpisodes = parseTotalEpisodes(
+      extractInfo($, "Total Episode") || speField("Episodes") || speField("Total Episode")
+    );
+    const releaseDate = extractInfo($, "Tanggal Rilis") || speField("Released");
     const year = parseYear(releaseDate);
     const alternativeTitle = extractInfo($, "Japanese") || null;
-    const genres = $(".infozingle a[rel='tag']")
-      .map((_, element) => cleanText($(element).text()))
-      .get()
-      .filter(Boolean);
+    const genres = [
+      ...$(".infozingle a[rel='tag']")
+        .map((_, element) => cleanText($(element).text()))
+        .get(),
+      ...$("a[href*='/genres/']")
+        .map((_, element) => cleanText($(element).text()))
+        .get(),
+    ].filter(Boolean);
     const episodes = parseEpisodeList($);
 
     return {
@@ -355,7 +397,14 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
       return { mediaUrl: match[1], mediaType: "mp4", headers, server: "mp4upload" };
     }
 
-    throw new SourceRequestError(`Server embed belum didukung: ${host}`, embedUrl);
+    // Host embed baru (mis. vidhide/streamtape): pakai resolver umum.
+    const generic = await resolveEmbedMedia(this.client, embedUrl, `${this.baseUrl}/`);
+    return {
+      mediaUrl: generic.mediaUrl,
+      mediaType: generic.mediaType,
+      headers: generic.headers,
+      server: generic.server,
+    };
   }
 
   async resolveStoredEmbed(embedUrl: string): Promise<{
@@ -379,7 +428,11 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     const html = await this.client.requestText(episodeUrl);
     const { mirrors, nonceAction, action } = parseMirrors(html, this.baseUrl);
     const $ = cheerio.load(html);
-    const defaultIframe = $("#pembed iframe, .player-embed iframe").first().attr("src") ?? null;
+    const defaultPlayer = $(
+      "#pembed iframe, .player-embed iframe, iframe"
+    ).first();
+    const defaultIframe =
+      defaultPlayer.attr("src") ?? defaultPlayer.attr("data-src") ?? null;
     let unresolvedCandidates = 0;
     const embedCandidates: Array<{
       embedUrl: string;
