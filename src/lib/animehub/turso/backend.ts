@@ -476,14 +476,20 @@ export async function claimJobs(
                j.anime_id AS anime_id,
                ROW_NUMBER() OVER (
                  PARTITION BY j.anime_id
-                 ORDER BY j.next_run_at ASC, j.id ASC
+                 -- Episode paling awal lebih dulu: satu episode terverifikasi
+                 -- sudah membuat judul PLAYABLE, jadi jangan mulai dari
+                 -- episode tengah yang tidak menguntungkan bila sukses.
+                 ORDER BY COALESCE(j.episode_number, 1.0e9) ASC,
+                          j.next_run_at ASC, j.id ASC
                ) AS rn
         FROM (
           SELECT j.id, j.next_run_at, j.type, j.payload,
                  a.publication_status AS publication_status,
-                 json_extract(j.payload, '$.animeId') AS anime_id
+                 json_extract(j.payload, '$.animeId') AS anime_id,
+                 ep.number AS episode_number
           FROM jobs j
           LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
+          LEFT JOIN episodes ep ON ep.id = json_extract(j.payload, '$.episodeId')
           WHERE j.status = 'QUEUED' AND j.type = 'verify' AND j.next_run_at <= ?${sourceFilterJ}${quarantineFilterJ}
             -- Anime HIDDEN tanpa poster/tipe belum mungkin tampil walau
             -- episodenya terverifikasi; jangan buang kuota verify untuk itu.
