@@ -300,6 +300,43 @@ export async function enqueueJob(
   return ensureJob(executor, args);
 }
 
+/**
+ * Segarkan daftar episode (job detail) untuk satu judul ketika tautan episode
+ * sudah mati (404). Dibatasi sekali per jendela waktu supaya tidak berputar.
+ */
+export async function requeueDetailForDeadLink(
+  executor: QueryExecutor,
+  args: { token: string; sourceKey: string; episodeId: string; windowMs?: number },
+): Promise<boolean> {
+  assertCollectorToken(args.token);
+  const now = Date.now();
+  const windowMs = args.windowMs ?? 12 * 60 * 60 * 1000;
+  const result = await executor.execute({
+    sql: `UPDATE jobs
+        SET status = 'QUEUED', attempts = 0, next_run_at = ?, lease_owner = NULL,
+            lease_until = NULL, last_error = NULL, updated_at = ?
+      WHERE type = 'detail' AND source_key = ?
+        AND dedupe_key = (
+          SELECT 'detail:' || ? || ':' || source_anime_key
+          FROM anime_sources
+          WHERE anime_id = (SELECT anime_id FROM episodes WHERE id = ?)
+            AND source_key = ?
+          LIMIT 1
+        )
+        AND updated_at < ?`,
+    args: [
+      now,
+      now,
+      args.sourceKey,
+      args.sourceKey,
+      args.episodeId,
+      args.sourceKey,
+      now - windowMs,
+    ],
+  });
+  return result.rowsAffected > 0;
+}
+
 export async function latestDiscoveryPage(
   executor: QueryExecutor,
   args: { token: string; sourceKey: string; section: string },

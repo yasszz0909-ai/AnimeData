@@ -46,6 +46,10 @@ export interface WorkerStore {
     publicationStatus: turso.PublicationStatus;
     blocked?: boolean;
   }>;
+  requeueDetailForDeadLink(args: {
+    sourceKey: string;
+    episodeId: string;
+  }): Promise<boolean>;
   latestDiscoveryPage(args: {
     sourceKey: string;
     section: string;
@@ -191,6 +195,14 @@ function createTursoStore(collectorToken: string): WorkerStore {
     async saveStream(args) {
       return withWrite((tx) =>
         turso.saveStream(tx, { token: collectorToken, ...args }),
+      );
+    },
+    async requeueDetailForDeadLink(args) {
+      return withWrite((tx) =>
+        turso.requeueDetailForDeadLink(tx, {
+          token: collectorToken,
+          ...args,
+        }),
       );
     },
     async latestDiscoveryPage(args) {

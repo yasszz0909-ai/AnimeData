@@ -531,6 +531,22 @@ async function main() {
         try {
           if (job.type === "verify") {
             await markVerificationFailure(job, message);
+            // Tautan mati (404): minta detail disegarkan agar daftar episode
+            // yang baru ter-antre ulang. Dibatasi 12 jam per judul-sumber.
+            if (/\(404\)/.test(message)) {
+              const payload = job.payload as Partial<VerifyPayload>;
+              if (payload.episodeId) {
+                const requeued = await store.requeueDetailForDeadLink({
+                  sourceKey: job.sourceKey,
+                  episodeId: payload.episodeId,
+                });
+                if (requeued) {
+                  console.log(
+                    `Auto-heal: detail disegarkan untuk ${job.sourceKey} episode ${payload.episodeId}`
+                  );
+                }
+              }
+            }
           }
           if (job.attempts >= MAX_ATTEMPTS) {
             await completeJob(job, "FAILED", message);
