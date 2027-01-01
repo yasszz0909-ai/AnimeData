@@ -140,6 +140,9 @@ export class SourceHttpClient {
     const maxAttempts = options.maxAttempts ?? 3;
     let attempt = 0;
     let lastError: unknown;
+    // Bila percobaan langsung ditolak 403, coba mirror lebih dulu daripada
+    // proxy: mirror memakai IP lain dan tidak menambah beban sumber.
+    let preferMirror = false;
     // Domain sumber bisa berpindah: pakai host aktif untuk URL lama.
     url = canonicalSourceUrl(this.sourceKey, url);
 
@@ -162,15 +165,21 @@ export class SourceHttpClient {
             let dispatcher: ReturnType<typeof proxyDispatcherFor> | null = null;
             let mirror: ReturnType<typeof mirrorFor> | null = null;
 
-            if (attempt === 3 && canMirror) {
+            if (attempt === 3 && canMirror && !preferMirror) {
               mirror = mirrorFor(url);
               if (mirror) targetUrl = mirror.url;
               else dispatcher = proxyDispatcherFor(this.sourceKey);
             } else if (attempt > 1) {
-              dispatcher = proxyDispatcherFor(this.sourceKey);
-              if (!dispatcher && canMirror) {
+              if (preferMirror && canMirror) {
                 mirror = mirrorFor(url);
                 if (mirror) targetUrl = mirror.url;
+              }
+              if (!mirror) {
+                dispatcher = proxyDispatcherFor(this.sourceKey);
+                if (!dispatcher && canMirror) {
+                  mirror = mirrorFor(url);
+                  if (mirror) targetUrl = mirror.url;
+                }
               }
             }
 
@@ -226,6 +235,7 @@ export class SourceHttpClient {
         const status =
           error instanceof SourceRequestError ? error.status : null;
         const blocked = status === 403 || status === 429;
+        if (status === 403) preferMirror = true;
         // 429 = kena batas laju. Perlambat sumber ini untuk sementara supaya
         // permintaan berikutnya tidak langsung ditolak lagi.
         if (status === 429) {
