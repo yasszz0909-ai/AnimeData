@@ -55,6 +55,27 @@ for (const row of result.rows) {
       `  GAGAL ${err?.name ?? "Error"}: ${err?.message ?? String(error)} status=${err?.status ?? "-"}`
     );
   }
+
+  // Cuplikan HTML mentah untuk menilai apakah halaman berisi player atau
+  // halaman tantangan Cloudflare / markup yang berubah.
+  try {
+    const response = await fetch(payload.sourceEpisodeUrl, {
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      },
+      signal: AbortSignal.timeout(25_000),
+    });
+    const html = await response.text();
+    const title = (html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? "").trim().slice(0, 90);
+    console.log(
+      `  [html] status=${response.status} bytes=${html.length} ` +
+        `streamUrl=${/streamUrl/.test(html)} iframe=${/<iframe/i.test(html)} ` +
+        `cf=${/just a moment|__cf_chl_|challenge-platform/i.test(html)} title="${title}"`
+    );
+  } catch (error) {
+    console.log(`  [html] gagal: ${(error as Error).message}`);
+  }
 }
 
 function safeHost(value: string | undefined | null): string {
