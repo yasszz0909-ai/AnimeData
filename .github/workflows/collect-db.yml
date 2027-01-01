@@ -59,11 +59,13 @@ jobs:
           database: data/animehub.sqlite
 
       - name: Reset job sumber (opsional)
-        if: inputs.reset_source != ''
+        if: inputs.reset_source != '' || vars.RESET_SOURCE != ''
         shell: bash
+        env:
+          RESET_SOURCE: ${{ inputs.reset_source || vars.RESET_SOURCE }}
         run: |
           set -euo pipefail
-          npx tsx scripts/reset-source-jobs.ts --source="${{ inputs.reset_source }}" --apply
+          npx tsx scripts/reset-source-jobs.ts --source="$RESET_SOURCE" --apply
 
       - name: Cari proxy publik yang bisa menjangkau sumber
         shell: bash
