@@ -1,0 +1,95 @@
+name: AnimeHub Lapor Tautan Rusak
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: animehub-collect-github-db
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    name: Antrekan ulang verify dari laporan
+    if: contains(github.event.issue.labels.*.name, 'lapor-tautan') && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ANIMEHUB_DATABASE: turso
+      TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+          ls -lh data/animehub.sqlite
+
+      - name: Jaga integritas database (pulihkan bila rusak)
+        uses: ./.github/actions/db-guard
+        with:
+          database: data/animehub.sqlite
+
+      - name: Antrekan ulang verify
+        id: repair
+        shell: bash
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set -euo pipefail
+          slug="${ISSUE_TITLE#Lapor tautan rusak: }"
+          if [ "$slug" = "$ISSUE_TITLE" ]; then
+            slug=$(printf '%s\n' "$ISSUE_BODY" | sed -n 's/^slug: *//p' | head -1)
+          fi
+          slug=$(printf '%s' "$slug" | tr -d '[:space:]')
+          if [ -z "$slug" ]; then
+            echo "::error::Slug tidak ditemukan pada laporan"
+            exit 1
+          fi
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+          npx tsx scripts/report-repair.ts "$slug"
+
+      - name: Simpan database ke branch db-backup
+        id: save
+        if: always() && steps.repair.outcome == 'success'
+        uses: ./.github/actions/db-save
+        with:
+          database: data/animehub.sqlite
+          message: "chore(db): repair dari laporan tautan rusak"
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Komentari laporan
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number }}
+          SLUG: ${{ steps.repair.outputs.slug }}
+        run: |
+          set +e
+          if [ "${{ steps.repair.outcome }}" = "success" ]; then
+            gh issue comment "$NUMBER" --body "Laporan diterima. Job verify untuk \`$SLUG\` sudah diantrekan ulang dan akan dijalankan worker berikutnya."
+            gh issue close "$NUMBER" --reason completed
+          else
+            gh issue comment "$NUMBER" --body "Perbaikan otomatis gagal pada run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Cek log langkah 'Antrekan ulang verify'."
+          fi
