@@ -36,7 +36,7 @@ export const OPLOVERZ_API_URL = envUrl(
 );
 export const SAMEHADAKU_BASE_URL = envUrl(
   "SAMEHADAKU_BASE_URL",
-  "https://samehadaku.care",
+  "https://samehadaku.li",
 );
 export const KURONIME_BASE_URL = envUrl("KURONIME_BASE_URL", "https://kuronime.sbs");
 export const KURAMANIME_BASE_URL = envUrl(
