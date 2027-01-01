@@ -23,15 +23,19 @@ export class NoPlayableStreamError extends SourceRequestError {
   }
 }
 
-/** Cloudflare menyajikan halaman tantangan dengan status 200. */
+/**
+ * Cloudflare menyajikan halaman tantangan dengan status 200.
+ * Hanya penanda tantangan yang khas (judul "Just a moment", token cf_chl,
+ * halaman "Attention Required") — situs normal juga memuat skrip
+ * "challenge-platform", jadi itu tidak boleh dianggap tantangan.
+ */
 function isCloudflareChallenge(html: string): boolean {
-  if (html.length > 40_000) return false;
+  if (html.length > 60_000) return false;
   return (
-    /just a moment/i.test(html) ||
-    /__cf_chl_/i.test(html) ||
+    /<title>[^<]*just a moment[^<]*<\/title>/i.test(html) ||
+    /__cf_chl_(?:tok|rt|t)\b/i.test(html) ||
     /cf-browser-verification/i.test(html) ||
-    /Attention Required! \| Cloudflare/i.test(html) ||
-    /challenge-platform/i.test(html)
+    /Attention Required! \| Cloudflare/i.test(html)
   );
 }
 
