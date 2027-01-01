@@ -78,7 +78,7 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
           COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
           OTAKUDESU_BASE_URL: "https://otakudesu.fit"
-          SAMEHADAKU_BASE_URL: "https://samehadaku.care"
+          SAMEHADAKU_BASE_URL: "https://samehadaku.li"
           OPLOVERZ_SITE_URL: "https://aku.oploverz.diy"
           KURAMANIME_BASE_URL: "https://v21.kuramanime.bet"
           KURONIME_BASE_URL: "https://kuronime.sbs"

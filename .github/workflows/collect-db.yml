@@ -236,7 +236,7 @@ jobs:
               console.log("[config] " + out.join(" | "));
             '
           else
-            echo "[config] branch config belum ada — memakai nilai bawaan"
+            echo "[config] branch config belum ada â€” memakai nilai bawaan"
           fi
 
       - name: Jalankan worker
@@ -249,7 +249,7 @@ jobs:
           COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
           MAX_DISCOVERY_PAGE: "1000"
           OTAKUDESU_BASE_URL: "https://otakudesu.fit"
-          SAMEHADAKU_BASE_URL: "https://samehadaku.care"
+          SAMEHADAKU_BASE_URL: "https://samehadaku.li"
           OPLOVERZ_SITE_URL: "https://aku.oploverz.diy"
         run: |
           set +e
