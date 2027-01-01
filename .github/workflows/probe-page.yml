@@ -6,7 +6,7 @@ on:
       url:
         description: URL halaman yang diperiksa
         required: true
-        default: "https://otakudesu.fit/"
+        default: "https://otakudesu.or.at/"
       pattern:
         description: Pola grep tambahan (regex ERE)
         required: false
@@ -35,4 +35,9 @@ jobs:
           grep -oE 'href="[^"]*(${{ inputs.pattern }})[^"]*"' /tmp/page.html | sort -u | head -30
           echo "--- og/meta ---"
           grep -oiE '<meta[^>]+(og:title|og:type)[^>]*>' /tmp/page.html | head -5
+          echo "--- teks (2500) ---"
+          sed -e 's/<[^>]*>/ /g' /tmp/page.html | tr -s ' \t\n' ' ' | cut -c1-2500
+          echo ""
+          echo "--- blok info ---"
+          grep -oE 'class="[^"]*(info|spe|sinop|jdl|series-info|series-detail|detail)[^"]*"' /tmp/page.html | sort | uniq -c | sort -rn | head -15
           echo "selesai"
