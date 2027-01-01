@@ -1,4 +1,4 @@
-import { SOURCE_MIN_DELAY_MS } from "./config";
+import { canonicalSourceUrl, SOURCE_MIN_DELAY_MS } from "./config";
 import { proxyDispatcherFor, reportProxyResult, rotateProxy } from "./proxy";
 
 export class SourceRequestError extends Error {
@@ -140,6 +140,8 @@ export class SourceHttpClient {
     const maxAttempts = options.maxAttempts ?? 3;
     let attempt = 0;
     let lastError: unknown;
+    // Domain sumber bisa berpindah: pakai host aktif untuk URL lama.
+    url = canonicalSourceUrl(this.sourceKey, url);
 
     while (attempt < maxAttempts) {
       attempt += 1;

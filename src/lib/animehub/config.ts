@@ -44,7 +44,39 @@ export const KURAMANIME_BASE_URL = envUrl(
   "https://v21.kuramanime.bet",
 );
 
+export const SOURCE_BASE_URLS: Record<string, string> = {
+  otakudesu: OTAKUDESU_BASE_URL,
+  samehadaku: SAMEHADAKU_BASE_URL,
+  oploverz: OPLOVERZ_SITE_URL,
+  kuramanime: KURAMANIME_BASE_URL,
+  kuronime: KURONIME_BASE_URL,
+};
+
+/**
+ * Domain sumber sering berganti (mis. otakudesu.host -> otakudesu.fit).
+ * URL lama yang tersimpan di database harus ditulis ulang ke host aktif
+ * supaya detail/verify tidak gagal 403/404 hanya karena domain mati.
+ */
+export function canonicalSourceUrl(sourceKey: string, rawUrl: string): string {
+  const base = SOURCE_BASE_URLS[sourceKey];
+  if (!base) return rawUrl;
+  try {
+    const url = new URL(rawUrl);
+    const baseUrl = new URL(base);
+    if (url.hostname === baseUrl.hostname) return rawUrl;
+    const brand = baseUrl.hostname.replace(/^[^.]+\./, "").split(".")[0] ?? "";
+    if (!brand || !url.hostname.includes(brand)) return rawUrl;
+    url.protocol = baseUrl.protocol;
+    url.hostname = baseUrl.hostname;
+    url.port = baseUrl.port;
+    return url.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 export const SOURCE_OK_AFTER_MS = 24 * 60 * 60 * 1000;
+
 export const SOURCE_OK_AFTER_COMPLETED_MS = 7 * 24 * 60 * 60 * 1000;
 export const DETAIL_REFRESH_MS = 24 * 60 * 60 * 1000;
 export const DETAIL_RETRY_MS = 15 * 60 * 1000;
