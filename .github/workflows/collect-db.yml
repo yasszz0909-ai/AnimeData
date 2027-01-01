@@ -338,7 +338,7 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
         run: |
           set +e
-          npx tsx scripts/enrich-trailer.ts --limit 200
+          npx tsx scripts/enrich-trailer.ts --all --limit 200
           echo "trailer enrich exit: $?"
 
       - name: Cek integritas SQLite

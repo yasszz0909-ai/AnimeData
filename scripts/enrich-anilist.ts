@@ -203,7 +203,12 @@ const result = await client.execute({
               OR TRIM(COALESCE(season, '')) = ''
             )
           )
-        ORDER BY updated_at ASC
+        ORDER BY CASE publication_status
+                   WHEN 'PLAYABLE' THEN 0
+                   WHEN 'COMING_SOON' THEN 1
+                   ELSE 2
+                 END,
+                 updated_at ASC
         LIMIT ?`,
   args: [limit],
 });
