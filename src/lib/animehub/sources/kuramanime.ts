@@ -254,7 +254,11 @@ function redactUrls(message: string): string {
 
 export class KuramanimeAdapter implements AnimeSourceAdapter {
   source = "kuramanime";
-  private readonly client = new SourceHttpClient(undefined, undefined, "kuramanime");
+  private readonly client = new SourceHttpClient(
+    Number(process.env.KURAMANIME_DELAY_MS ?? 800),
+    Number(process.env.KURAMANIME_CONCURRENCY ?? 2),
+    "kuramanime"
+  );
   private visitorId: string | null = null;
   private authorizationToken: { scriptUrl: string; value: string; expiresAt: number } | null = null;
   private playerConfig: { scriptUrl: string; value: Record<string, string>; expiresAt: number } | null = null;

@@ -102,7 +102,11 @@ function genreNames(anime: KuronimeAnimeData | undefined): string[] {
 
 export class KuronimeAdapter implements AnimeSourceAdapter {
   source = "kuronime";
-  private readonly client = new SourceHttpClient(undefined, undefined, "kuronime");
+  private readonly client = new SourceHttpClient(
+    Number(process.env.KURONIME_DELAY_MS ?? 900),
+    Number(process.env.KURONIME_CONCURRENCY ?? 1),
+    "kuronime"
+  );
 
   async discoverPage(section: SourceSection, page: number): Promise<SourceDiscoveryPage> {
     const url = `${KURONIME_BASE_URL}/anime?page=${page}&status=${section}&sub=&order=update`;

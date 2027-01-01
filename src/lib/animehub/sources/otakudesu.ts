@@ -216,7 +216,14 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
   private readonly baseUrl: string;
   private readonly client: SourceHttpClient;
 
-  constructor(baseUrl = OTAKUDESU_BASE_URL, client = new SourceHttpClient(undefined, undefined, "otakudesu")) {
+  constructor(
+    baseUrl = OTAKUDESU_BASE_URL,
+    client = new SourceHttpClient(
+      Number(process.env.OTAKUDESU_DELAY_MS ?? 800),
+      Number(process.env.OTAKUDESU_CONCURRENCY ?? 2),
+      "otakudesu"
+    )
+  ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.client = client;
   }
