@@ -4,8 +4,8 @@
     "maxRuntimeMs":  3600000,
     "leaseMs":  900000,
     "maxAttempts":  8,
-    "sourceMinDelayMs":  200,
-    "sourceConcurrency":  6,
+    "sourceMinDelayMs":  300,
+    "sourceConcurrency":  4,
     "sourceAllowlist":  "samehadaku,oploverz,otakudesu,kuronime,kuramanime",
     "breakerThreshold":  5,
     "sourceBaseUrls":  {
