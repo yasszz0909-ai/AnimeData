@@ -1,0 +1,38 @@
+name: Probe Halaman
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: URL halaman yang diperiksa
+        required: true
+        default: "https://otakudesu.fit/"
+      pattern:
+        description: Pola grep tambahan (regex ERE)
+        required: false
+        default: "series/|episode/|anime/"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ambil halaman
+        shell: bash
+        run: |
+          set +e
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          curl -sSL -m 30 -A "$UA" "${{ inputs.url }}" -o /tmp/page.html
+          echo "bytes=$(wc -c < /tmp/page.html)"
+          echo "--- title ---"
+          grep -oiE '<title>[^<]*</title>' /tmp/page.html | head -1
+          echo "--- classes teratas ---"
+          grep -oE 'class="[^"]+"' /tmp/page.html | sort | uniq -c | sort -rn | head -25
+          echo "--- link cocok pola ---"
+          grep -oE 'href="[^"]*(${{ inputs.pattern }})[^"]*"' /tmp/page.html | sort -u | head -30
+          echo "--- og/meta ---"
+          grep -oiE '<meta[^>]+(og:title|og:type)[^>]*>' /tmp/page.html | head -5
+          echo "selesai"
