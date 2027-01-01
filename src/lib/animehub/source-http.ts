@@ -155,8 +155,12 @@ export class SourceHttpClient {
     // Bila percobaan langsung ditolak 403, coba mirror lebih dulu daripada
     // proxy: mirror memakai IP lain dan tidak menambah beban sumber.
     let preferMirror = false;
-    // Domain sumber bisa berpindah: pakai host aktif untuk URL lama.
-    url = canonicalSourceUrl(this.sourceKey, url);
+    // Host asli dicoba lebih dulu: sebagian sumber (mis. oploverz.xin)
+    // masih menyajikan data padahal domain dasarnya sudah lain. Host aktif
+    // hanya dipakai sebagai cadangan ketika host asli gagal.
+    const canonicalUrl = canonicalSourceUrl(this.sourceKey, url);
+    let activeUrl = url;
+    let triedCanonical = canonicalUrl === url;
 
     while (attempt < maxAttempts) {
       attempt += 1;
@@ -173,23 +177,23 @@ export class SourceHttpClient {
             // kosong), percobaan 3 memakai mirror translate.goog untuk GET.
             const canMirror =
               !init.body && (init.method ?? "GET").toUpperCase() === "GET";
-            let targetUrl = url;
+            let targetUrl = activeUrl;
             let dispatcher: ReturnType<typeof proxyDispatcherFor> | null = null;
             let mirror: ReturnType<typeof mirrorFor> | null = null;
 
             if (attempt === 3 && canMirror && !preferMirror) {
-              mirror = mirrorFor(url);
+              mirror = mirrorFor(activeUrl);
               if (mirror) targetUrl = mirror.url;
               else dispatcher = proxyDispatcherFor(this.sourceKey);
             } else if (attempt > 1) {
               if (preferMirror && canMirror) {
-                mirror = mirrorFor(url);
+                mirror = mirrorFor(activeUrl);
                 if (mirror) targetUrl = mirror.url;
               }
               if (!mirror) {
                 dispatcher = proxyDispatcherFor(this.sourceKey);
                 if (!dispatcher && canMirror) {
-                  mirror = mirrorFor(url);
+                  mirror = mirrorFor(activeUrl);
                   if (mirror) targetUrl = mirror.url;
                 }
               }
@@ -258,6 +262,11 @@ export class SourceHttpClient {
         const status =
           error instanceof SourceRequestError ? error.status : null;
         const blocked = status === 403 || status === 429;
+        // Host asli gagal (mati/terblokir): percobaan berikutnya pakai host aktif.
+        if (!triedCanonical && (status === null || status === 403 || status === 404)) {
+          activeUrl = canonicalUrl;
+          triedCanonical = true;
+        }
         if (status === 403) preferMirror = true;
         // 429 = kena batas laju. Perlambat sumber ini untuk sementara supaya
         // permintaan berikutnya tidak langsung ditolak lagi.
