@@ -219,7 +219,7 @@ export class SourceHttpClient {
             if (useSession) this.addCookies(response);
             if (!response.ok) {
               throw new SourceRequestError(
-                `Permintaan sumber gagal (${response.status})`,
+                `Permintaan sumber gagal (${response.status}) [${this.sourceKey}]`,
                 url,
                 response.status,
                 retryAfterMs(response.headers.get("retry-after"))
@@ -231,7 +231,7 @@ export class SourceHttpClient {
             // lewat proxy/mirror.
             if (isCloudflareChallenge(text)) {
               throw new SourceRequestError(
-                `Permintaan sumber gagal (403)`,
+                `Permintaan sumber gagal (403) [${this.sourceKey}]`,
                 url,
                 403,
                 null
