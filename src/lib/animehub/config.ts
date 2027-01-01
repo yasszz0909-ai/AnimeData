@@ -64,7 +64,10 @@ export function canonicalSourceUrl(sourceKey: string, rawUrl: string): string {
     const url = new URL(rawUrl);
     const baseUrl = new URL(base);
     if (url.hostname === baseUrl.hostname) return rawUrl;
-    const brand = baseUrl.hostname.replace(/^[^.]+\./, "").split(".")[0] ?? "";
+    // Brand = label kedua-dari-belakang (otakudesu.fit -> otakudesu,
+    // v21.kuramanime.bet -> kuramanime), bukan label pertama setelah subdomain.
+    const labels = baseUrl.hostname.split(".");
+    const brand = labels.length >= 2 ? labels[labels.length - 2] : "";
     if (!brand || !url.hostname.includes(brand)) return rawUrl;
     url.protocol = baseUrl.protocol;
     url.hostname = baseUrl.hostname;
