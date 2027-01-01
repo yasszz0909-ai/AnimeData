@@ -20,7 +20,9 @@ jobs:
   collect:
     name: Collect with database in GitHub
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    # Worker memakai sebagian besar anggaran ini; sisa waktu dipakai untuk
+    # auto-repair, enrichment, jadwal, cek integritas, dan simpan database.
+    timeout-minutes: 110
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -236,6 +238,7 @@ jobs:
       - name: Jalankan worker
         id: worker
         shell: bash
+        timeout-minutes: 80
         env:
           ANIMEHUB_DATABASE: turso
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
