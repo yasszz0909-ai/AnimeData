@@ -87,6 +87,8 @@ interface SnapshotAnime {
   airingAt: number | null;
   airingUpdatedAt: number | null;
   trailerUrl: string | null;
+  studio: string | null;
+  season: string | null;
   updatedAt: number;
   viewCount: number;
   lastViewedAt: number | null;
@@ -178,6 +180,8 @@ function toAnime(row: Record<string, unknown>): SnapshotAnime {
     airingAt: asNumberOrNull(row.airing_at),
     airingUpdatedAt: asNumberOrNull(row.airing_updated_at),
     trailerUrl: row.trailer_url ? String(row.trailer_url) : null,
+    studio: row.studio ? String(row.studio) : null,
+    season: row.season ? String(row.season) : null,
     updatedAt: Number(row.updated_at),
     viewCount: Number(row.view_count ?? 0),
     lastViewedAt: asNumberOrNull(row.last_viewed_at),
@@ -208,7 +212,7 @@ async function main() {
                    total_episodes, regular_episode_count, verified_episode_count,
                    publication_status, source_status, first_aired_at, last_episode_at,
                    airing_day, airing_time, airing_status, airing_episode, airing_at,
-                   airing_updated_at, trailer_url,
+                   airing_updated_at, trailer_url, studio, season,
                    updated_at, view_count, last_viewed_at
             FROM anime
             ORDER BY id ASC

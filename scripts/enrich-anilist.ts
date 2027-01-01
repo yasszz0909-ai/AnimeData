@@ -11,6 +11,7 @@
  * Env: ANILIST_LIMIT (default 200), ANILIST_DELAY_MS (default 900).
  */
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
+import { ensureTursoSchema } from "../src/lib/animehub/turso/schema";
 
 type Row = {
   id: string;
@@ -20,6 +21,8 @@ type Row = {
   type: string;
   year: number | null;
   synopsis: string | null;
+  studio: string | null;
+  season: string | null;
 };
 
 type Media = {
@@ -31,6 +34,8 @@ type Media = {
   startDate?: { year?: number | null } | null;
   coverImage?: { large?: string | null } | null;
   description?: string | null;
+  season?: string | null;
+  studios?: { nodes?: ({ name?: string | null } | null)[] | null } | null;
 };
 
 const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
@@ -49,6 +54,8 @@ const QUERY = `query ($search: String) {
       startDate { year }
       coverImage { large }
       description(asHtml: false)
+      season
+      studios { nodes { name } }
     }
   }
 }`;
@@ -176,15 +183,25 @@ async function fetchMedia(search: string): Promise<Media[]> {
 }
 
 const client = createAnimeHubTursoClient();
+await ensureTursoSchema(client);
 const result = await client.execute({
-  sql: `SELECT id, title, title_alt, poster_url, type, year, synopsis
+  sql: `SELECT id, title, title_alt, poster_url, type, year, synopsis, studio, season
         FROM anime
-        WHERE publication_status = 'HIDDEN'
-          AND (
-            TRIM(COALESCE(poster_url, '')) = ''
-            OR TRIM(COALESCE(type, '')) = ''
-            OR year IS NULL
-            OR TRIM(COALESCE(synopsis, '')) = ''
+        WHERE (
+            publication_status = 'HIDDEN'
+            AND (
+              TRIM(COALESCE(poster_url, '')) = ''
+              OR TRIM(COALESCE(type, '')) = ''
+              OR year IS NULL
+              OR TRIM(COALESCE(synopsis, '')) = ''
+            )
+          )
+          OR (
+            publication_status IN ('PLAYABLE', 'COMING_SOON')
+            AND (
+              TRIM(COALESCE(studio, '')) = ''
+              OR TRIM(COALESCE(season, '')) = ''
+            )
           )
         ORDER BY updated_at ASC
         LIMIT ?`,
@@ -199,6 +216,8 @@ let filledPoster = 0;
 let filledType = 0;
 let filledYear = 0;
 let filledSynopsis = 0;
+let filledStudio = 0;
+let filledSeason = 0;
 
 for (const row of rows) {
   const titles = [row.title, row.title_alt].filter((name): name is string => Boolean(name));
@@ -226,11 +245,20 @@ for (const row of rows) {
   const type = (row.type ?? "").trim() || mapFormat(picked.format);
   const year = row.year ?? picked.startDate?.year ?? null;
   const synopsis = (row.synopsis ?? "").trim() || cleanSynopsis(picked.description);
+  const studio =
+    (row.studio ?? "").trim() ||
+    (picked.studios?.nodes ?? [])
+      .map((node) => (node?.name ?? "").trim())
+      .filter(Boolean)[0] ||
+    "";
+  const season = (row.season ?? "").trim() || (picked.season ?? "").trim();
   const same =
     poster === (row.poster_url ?? "") &&
     type === (row.type ?? "") &&
     year === row.year &&
-    synopsis === (row.synopsis ?? "");
+    synopsis === (row.synopsis ?? "") &&
+    studio === (row.studio ?? "") &&
+    season === (row.season ?? "");
   if (same || (!poster && !type && year === null && !synopsis)) continue;
 
   if (!dryRun) {
@@ -239,9 +267,11 @@ for (const row of rows) {
             SET poster_url = CASE WHEN TRIM(COALESCE(poster_url, '')) = '' THEN ? ELSE poster_url END,
                 type = CASE WHEN TRIM(COALESCE(type, '')) = '' THEN ? ELSE type END,
                 year = COALESCE(year, ?),
-                synopsis = CASE WHEN TRIM(COALESCE(synopsis, '')) = '' THEN ? ELSE synopsis END
+                synopsis = CASE WHEN TRIM(COALESCE(synopsis, '')) = '' THEN ? ELSE synopsis END,
+                studio = CASE WHEN TRIM(COALESCE(studio, '')) = '' THEN ? ELSE studio END,
+                season = CASE WHEN TRIM(COALESCE(season, '')) = '' THEN ? ELSE season END
             WHERE id = ?`,
-      args: [poster, type, year, synopsis || null, row.id],
+      args: [poster, type, year, synopsis || null, studio || null, season || null, row.id],
     });
   }
   changed += 1;
@@ -249,9 +279,21 @@ for (const row of rows) {
   if (!(row.type ?? "").trim() && type) filledType += 1;
   if (row.year === null && year !== null) filledYear += 1;
   if (!(row.synopsis ?? "").trim() && synopsis) filledSynopsis += 1;
+  if (!(row.studio ?? "").trim() && studio) filledStudio += 1;
+  if (!(row.season ?? "").trim() && season) filledSeason += 1;
 }
 
 console.log(
-  JSON.stringify({ dryRun, matched, changed, filledPoster, filledType, filledYear, filledSynopsis }),
+  JSON.stringify({
+    dryRun,
+    matched,
+    changed,
+    filledPoster,
+    filledType,
+    filledYear,
+    filledSynopsis,
+    filledStudio,
+    filledSeason,
+  }),
 );
 client.close();

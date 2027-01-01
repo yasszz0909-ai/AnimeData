@@ -239,6 +239,8 @@ const TURSO_COLUMN_MIGRATIONS: readonly {
   { table: "anime", column: "airing_at", definition: "INTEGER" },
   { table: "anime", column: "airing_updated_at", definition: "INTEGER" },
   { table: "anime", column: "trailer_url", definition: "TEXT" },
+  { table: "anime", column: "studio", definition: "TEXT" },
+  { table: "anime", column: "season", definition: "TEXT" },
 ];
 
 const POST_MIGRATION_STATEMENTS: readonly string[] = [
