@@ -373,6 +373,16 @@ jobs:
           npx tsx scripts/enrich-trailer.ts --all --limit 200
           echo "trailer enrich exit: $?"
 
+      - name: Turunkan musim & tahun dari tanggal tayang
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/derive-season.ts
+          echo "derive season exit: $?"
+
       - name: Cek integritas SQLite
         shell: bash
         env:
