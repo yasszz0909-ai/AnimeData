@@ -92,6 +92,14 @@ function restoreMirroredUrls(text: string, hostname: string, mirrorHost: string)
     .replace(/\\\\u0026(?:_x_tr_)?/g, "&");
 }
 
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
 export class SourceHttpClient {
   private readonly baseDelayMs: number;
   private minDelayMs: number;
@@ -219,7 +227,7 @@ export class SourceHttpClient {
             if (useSession) this.addCookies(response);
             if (!response.ok) {
               throw new SourceRequestError(
-                `Permintaan sumber gagal (${response.status}) [${this.sourceKey}]`,
+                `Permintaan sumber gagal (${response.status}) [${this.sourceKey}@${hostnameOf(targetUrl)}]`,
                 url,
                 response.status,
                 retryAfterMs(response.headers.get("retry-after"))
@@ -231,7 +239,7 @@ export class SourceHttpClient {
             // lewat proxy/mirror.
             if (isCloudflareChallenge(text)) {
               throw new SourceRequestError(
-                `Permintaan sumber gagal (403) [${this.sourceKey}]`,
+                `Permintaan sumber gagal (403) [${this.sourceKey}@${hostnameOf(targetUrl)}]`,
                 url,
                 403,
                 null
