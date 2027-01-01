@@ -1,0 +1,54 @@
+name: Query database (baca saja)
+
+on:
+  workflow_dispatch:
+    inputs:
+      sql:
+        description: "Query SELECT yang dijalankan"
+        required: true
+        default: "SELECT publication_status, COUNT(*) AS n FROM anime GROUP BY publication_status"
+
+concurrency:
+  group: animehub-db-query
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    name: Query SQLite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+          ls -lh data/animehub.sqlite
+
+      - name: Jalankan query
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          SQL: ${{ inputs.sql }}
+        run: |
+          set -euo pipefail
+          npx tsx scripts/db-query.ts "$SQL"
