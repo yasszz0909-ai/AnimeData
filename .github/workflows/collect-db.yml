@@ -373,6 +373,18 @@ jobs:
           npx tsx scripts/enrich-trailer.ts --all --limit 200
           echo "trailer enrich exit: $?"
 
+      - name: Impor judul segera tayang (AniList)
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/import-upcoming.ts --limit 40
+          echo "upcoming import exit: $?"
+
       - name: Turunkan musim & tahun dari tanggal tayang
         shell: bash
         env:
