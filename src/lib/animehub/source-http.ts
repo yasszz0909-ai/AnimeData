@@ -77,7 +77,8 @@ function restoreMirroredUrls(text: string, hostname: string, mirrorHost: string)
 }
 
 export class SourceHttpClient {
-  private readonly minDelayMs: number;
+  private readonly baseDelayMs: number;
+  private minDelayMs: number;
   private readonly lanes: Promise<unknown>[];
   private readonly sourceKey: string;
   private nextLane = 0;
@@ -88,6 +89,7 @@ export class SourceHttpClient {
     lanes = Number(process.env.SOURCE_CONCURRENCY ?? 1),
     sourceKey = "default"
   ) {
+    this.baseDelayMs = minDelayMs;
     this.minDelayMs = minDelayMs;
     this.sourceKey = sourceKey;
     const count =
@@ -200,6 +202,8 @@ export class SourceHttpClient {
               throw new SourceRequestError("Respons sumber kosong", url, response.status);
             }
             reportProxyResult(this.sourceKey, true);
+            // Sumber sehat lagi: kembalikan jeda ke nilai dasar.
+            this.minDelayMs = this.baseDelayMs;
             return text;
           } finally {
             clearTimeout(timer);
@@ -220,6 +224,11 @@ export class SourceHttpClient {
         const status =
           error instanceof SourceRequestError ? error.status : null;
         const blocked = status === 403 || status === 429;
+        // 429 = kena batas laju. Perlambat sumber ini untuk sementara supaya
+        // permintaan berikutnya tidak langsung ditolak lagi.
+        if (status === 429) {
+          this.minDelayMs = Math.min(Math.max(this.minDelayMs * 2, 800), 6000);
+        }
         const baseWait =
           error instanceof SourceRequestError && error.retryAfterMs !== null
             ? Math.min(error.retryAfterMs, 30_000)
