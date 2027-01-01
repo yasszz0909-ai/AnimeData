@@ -29,14 +29,14 @@ export const OTAKUDESU_ALLOWED_IMAGE_HOSTS = new Set([
   "cdn.otakudesu.fit",
 ]);
 
-export const OPLOVERZ_SITE_URL = envUrl("OPLOVERZ_SITE_URL", "https://oploverz.xin");
+export const OPLOVERZ_SITE_URL = envUrl("OPLOVERZ_SITE_URL", "https://aku.oploverz.diy");
 export const OPLOVERZ_API_URL = envUrl(
   "OPLOVERZ_API_URL",
   "https://backapi.oploverz.ac",
 );
 export const SAMEHADAKU_BASE_URL = envUrl(
   "SAMEHADAKU_BASE_URL",
-  "https://samehadaku.li",
+  "https://samehadaku.care",
 );
 export const KURONIME_BASE_URL = envUrl("KURONIME_BASE_URL", "https://kuronime.sbs");
 export const KURAMANIME_BASE_URL = envUrl(

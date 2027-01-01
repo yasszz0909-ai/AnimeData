@@ -245,7 +245,8 @@ jobs:
           COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
           MAX_DISCOVERY_PAGE: "1000"
           OTAKUDESU_BASE_URL: "https://otakudesu.fit"
-          SAMEHADAKU_BASE_URL: "https://samehadaku.how"
+          SAMEHADAKU_BASE_URL: "https://samehadaku.care"
+          OPLOVERZ_SITE_URL: "https://aku.oploverz.diy"
         run: |
           set +e
           npx tsx src/worker.ts
