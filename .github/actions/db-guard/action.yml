@@ -1,0 +1,80 @@
+name: AnimeHub DB guard
+description: Periksa integritas SQLite; pulihkan otomatis atau ambil salinan terakhir yang sehat.
+
+inputs:
+  database:
+    description: Berkas SQLite yang dipakai workflow.
+    required: false
+    default: data/animehub.sqlite
+
+outputs:
+  status:
+    description: ok | repaired | recovered | restored
+    value: ${{ steps.periksa.outputs.status }}
+
+runs:
+  using: composite
+  steps:
+    - name: Siapkan sqlite3 CLI
+      shell: bash
+      run: |
+        if ! command -v sqlite3 >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3
+        fi
+        sqlite3 --version
+
+    - name: Periksa dan pulihkan database
+      id: periksa
+      shell: bash
+      env:
+        DB: ${{ inputs.database }}
+      run: |
+        set -uo pipefail
+        echo "status=ok" >> "$GITHUB_OUTPUT"
+
+        cek() { npx tsx scripts/db-guard.ts check "$1" >/tmp/dbguard.log 2>&1; }
+
+        if cek "$DB"; then
+          echo "Database sehat"
+          exit 0
+        fi
+
+        echo "::warning::Database tidak sehat: $(cat /tmp/dbguard.log)"
+        echo "status=repaired" >> "$GITHUB_OUTPUT"
+
+        # 1) Perbaikan ringan: bangun ulang indeks + rapikan halaman.
+        sqlite3 "$DB" "REINDEX; VACUUM;" >/tmp/sqlite-repair.log 2>&1 || true
+        if cek "$DB"; then
+          echo "Database pulih setelah REINDEX + VACUUM"
+          exit 0
+        fi
+
+        echo "status=recovered" >> "$GITHUB_OUTPUT"
+        # 2) Pemulihan penuh: selamatkan baris yang masih terbaca.
+        rm -f data/recovered.sqlite
+        if sqlite3 "$DB" ".recover" 2>/tmp/sqlite-recover.log | sqlite3 data/recovered.sqlite >/tmp/sqlite-recover-build.log 2>&1; then
+          if [ -s data/recovered.sqlite ] && cek data/recovered.sqlite; then
+            mv data/recovered.sqlite "$DB"
+            echo "Database pulih lewat .recover"
+            exit 0
+          fi
+        fi
+        echo "::warning::Pemulihan .recover tidak berhasil: $(tail -n 3 /tmp/sqlite-recover.log 2>/dev/null | tr '\n' ' ')"
+
+        echo "status=restored" >> "$GITHUB_OUTPUT"
+        # 3) Kembali ke salinan terakhir yang diketahui sehat.
+        if curl -fsSL -m 300 -o data/last-good.sqlite.gz \
+          "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/db-backup/animehub.last-good.sqlite.gz?t=$(date +%s)"; then
+          gunzip -c data/last-good.sqlite.gz > data/last-good.sqlite
+          if cek data/last-good.sqlite; then
+            mv data/last-good.sqlite "$DB"
+            echo "Database dipulihkan dari salinan terakhir yang sehat"
+            exit 0
+          fi
+          echo "::warning::Salinan last-good juga tidak lolos pemeriksaan"
+        else
+          echo "::warning::Salinan last-good belum tersedia"
+        fi
+
+        echo "::error::Database rusak dan tidak bisa dipulihkan otomatis"
+        exit 1

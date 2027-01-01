@@ -45,6 +45,11 @@ jobs:
             "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
           gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
 
+      - name: Jaga integritas database (pulihkan bila rusak)
+        uses: ./.github/actions/db-guard
+        with:
+          database: data/animehub.sqlite
+
       - name: Buat laporan
         shell: bash
         env:

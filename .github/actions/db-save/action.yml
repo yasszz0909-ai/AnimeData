@@ -1,0 +1,66 @@
+name: AnimeHub DB save
+description: Simpan snapshot SQLite yang konsisten ke branch db-backup (plus salinan last-good).
+
+inputs:
+  database:
+    description: Berkas SQLite sumber.
+    required: false
+    default: data/animehub.sqlite
+  message:
+    description: Pesan commit.
+    required: false
+    default: chore(db): perbarui backup
+  token:
+    description: Token dengan izin push ke repo.
+    required: true
+
+outputs:
+  saved:
+    description: "true jika backup berhasil disimpan"
+    value: ${{ steps.push.outputs.saved }}
+
+runs:
+  using: composite
+  steps:
+    - name: Siapkan snapshot konsisten
+      id: snapshot
+      shell: bash
+      env:
+        DB: ${{ inputs.database }}
+      run: |
+        set -uo pipefail
+        if ! npx tsx scripts/db-guard.ts snapshot "$DB" data/backup.sqlite; then
+          echo "::warning::Database tidak lolos pemeriksaan; backup lama dibiarkan utuh"
+          echo "saved=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        gzip -9 -c data/backup.sqlite > animehub.sqlite.gz
+        ls -lh animehub.sqlite.gz
+        echo "saved=true" >> "$GITHUB_OUTPUT"
+
+    - name: Push ke branch db-backup
+      id: push
+      shell: bash
+      if: steps.snapshot.outputs.saved == 'true'
+      env:
+        TOKEN: ${{ inputs.token }}
+        MESSAGE: ${{ inputs.message }}
+        SNAPSHOT_READY: ${{ steps.snapshot.outputs.saved }}
+      run: |
+        set -uo pipefail
+        if [ -z "${SNAPSHOT_READY:-}" ] || [ "$SNAPSHOT_READY" != "true" ]; then
+          echo "saved=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        set -euo pipefail
+        mkdir -p backup-repo
+        cd backup-repo
+        git init -q
+        git config user.name 'github-actions[bot]'
+        git config user.email 'github-actions[bot]@users.noreply.github.com'
+        cp ../animehub.sqlite.gz .
+        cp ../animehub.sqlite.gz animehub.last-good.sqlite.gz
+        git add animehub.sqlite.gz animehub.last-good.sqlite.gz
+        git commit -q -m "${MESSAGE} $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
+        git push --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/db-backup
+        echo "saved=true" >> "$GITHUB_OUTPUT"

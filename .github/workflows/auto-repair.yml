@@ -59,6 +59,11 @@ jobs:
           gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
           ls -lh data/animehub.sqlite
 
+      - name: Jaga integritas database (pulihkan bila rusak)
+        uses: ./.github/actions/db-guard
+        with:
+          database: data/animehub.sqlite
+
       - name: Health scan (read-only)
         run: npx tsx scripts/health-scan.ts
 
@@ -84,21 +89,15 @@ jobs:
           echo "sqlite check exit: $?"
 
       - name: Simpan database ke branch db-backup
-        shell: bash
-        run: |
-          set -euo pipefail
-          gzip -9 -c data/animehub.sqlite > animehub.sqlite.gz
-          mkdir -p backup-repo
-          git init -q backup-repo
-          cd backup-repo
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          cp ../animehub.sqlite.gz .
-          git add animehub.sqlite.gz
-          git commit -q -m "chore(db): auto repair $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
-          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/db-backup
+        id: save
+        uses: ./.github/actions/db-save
+        with:
+          database: data/animehub.sqlite
+          message: "chore(db): auto repair"
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Picu snapshot katalog
+        if: steps.save.outputs.saved == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -44,6 +44,11 @@ jobs:
           gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
           ls -lh data/animehub.sqlite
 
+      - name: Jaga integritas database (pulihkan bila rusak)
+        uses: ./.github/actions/db-guard
+        with:
+          database: data/animehub.sqlite
+
       - name: Cari proxy publik yang bisa menjangkau sumber
         shell: bash
         run: |
@@ -313,23 +318,16 @@ jobs:
           echo "sqlite check exit: $?"
 
       - name: Simpan database ke branch db-backup
+        id: save
         if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          gzip -9 -c data/animehub.sqlite > animehub.sqlite.gz
-          mkdir -p backup-repo
-          git init -q backup-repo
-          cd backup-repo
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          cp ../animehub.sqlite.gz .
-          git add animehub.sqlite.gz
-          git commit -q -m "chore(db): backup $(date -u +%Y-%m-%dT%H:%M:%SZ)" || echo "tidak ada perubahan"
-          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:refs/heads/db-backup
+        uses: ./.github/actions/db-save
+        with:
+          database: data/animehub.sqlite
+          message: "chore(db): backup"
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Antrekan run kolektor berikutnya (rantai otomatis)
-        if: always()
+        if: always() && steps.save.outputs.saved == 'true'
         shell: bash
         run: |
           set +e
@@ -343,7 +341,7 @@ jobs:
       # Event workflow_run tidak selalu muncul untuk run yang dipicu lewat
       # GITHUB_TOKEN, jadi snapshot dipanggil eksplisit di sini.
       - name: Picu snapshot katalog
-        if: always()
+        if: always() && steps.save.outputs.saved == 'true'
         shell: bash
         run: |
           set +e
