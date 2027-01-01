@@ -1,7 +1,7 @@
 {
-    "concurrency":  37,
-    "maxJobs":  4000,
-    "maxRuntimeMs":  3300000,
+    "concurrency":  45,
+    "maxJobs":  6000,
+    "maxRuntimeMs":  4500000,
     "leaseMs":  900000,
     "maxAttempts":  8,
     "sourceMinDelayMs":  200,
