@@ -343,7 +343,7 @@ let lastQuarantineLog = "";
 /**
  * Sumber yang sedang diblokir (mayoritas kegagalan terakhir berupa 403/429)
  * tidak perlu memakan jatah klaim. Job-nya dibiarkan QUEUED; setelah jendela
- * 30 menit lewat tanpa pembaruan, sumber itu otomatis dicoba lagi.
+ * 10 menit lewat tanpa pembaruan, sumber itu otomatis dicoba lagi.
  */
 async function quarantinedSources(executor: QueryExecutor): Promise<string[]> {
   const result = await executor.execute({
@@ -359,7 +359,7 @@ async function quarantinedSources(executor: QueryExecutor): Promise<string[]> {
             AND updated_at >= ?
           GROUP BY source_key
           HAVING COUNT(*) >= 30 AND blocked * 10 >= COUNT(*) * 7`,
-    args: [Date.now() - 30 * 60 * 1000],
+    args: [Date.now() - 10 * 60 * 1000],
   });
   return result.rows
     .map((row) => String(row.source_key))

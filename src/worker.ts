@@ -12,7 +12,7 @@ const MAX_RUNTIME_MS = Number(process.env.WORKER_MAX_RUNTIME_MS ?? 5.5 * 60 * 60
 const LEASE_MS = Number(process.env.WORKER_LEASE_MS ?? 15 * 60 * 1000);
 const MAX_DISCOVERY_PAGE = Number(process.env.MAX_DISCOVERY_PAGE ?? 240);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 3));
-const IDLE_WAIT_MS = 30_000;
+const IDLE_WAIT_MS = 180_000;
 const NON_ANIME_TYPE = /\b(live[\s-]?action|tokusatsu|dorama)\b/i;
 // Bump this when old episode identifiers must be re-verified. The prefix
 // creates fresh episodeSources and verification jobs without touching the
