@@ -22,7 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     # Worker memakai sebagian besar anggaran ini; sisa waktu dipakai untuk
     # auto-repair, enrichment, jadwal, cek integritas, dan simpan database.
-    timeout-minutes: 110
+    # Worker (maks 80) + seluruh langkah enrichment ber-timeout (maks 54) harus
+    # tetap menyisakan waktu untuk cek integritas dan simpan DB di akhir.
+    timeout-minutes: 200
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -332,6 +334,20 @@ jobs:
           set +e
           npx tsx scripts/enrich-kitsu.ts
           echo "enrich kitsu exit: $?"
+
+      - name: Isi metadata dari Shikimori
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          SHIKIMORI_LIMIT: "100"
+          SHIKIMORI_DELAY_MS: "800"
+        run: |
+          set +e
+          npx tsx scripts/enrich-shikimori.ts
+          echo "enrich shikimori exit: $?"
 
       - name: Sinkron jadwal tayang (AniList)
         timeout-minutes: 8
