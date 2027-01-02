@@ -504,12 +504,23 @@ export async function claimJobs(
       -- dijalankan sebelum ROW_NUMBER(), sehingga satu anime dengan banyak
       -- episode bisa menghabiskan seluruh kuota dan hanya ~140 anime yang
       -- benar-benar maju per putaran worker.
-      SELECT v.id, v.priority, v.sort_key, v.type
+      SELECT v.id, v.priority,
+             -- Judul yang tinggal kurang satu episode lagi lengkap mendapat
+             -- giliran lebih dulu (C2). Nilai sort_key tetap numerik.
+             (
+               CASE
+                 WHEN v.regular_count > 0 AND v.verified_count >= v.regular_count - 1
+                 THEN 0 ELSE 1
+               END * 1.0e15
+             ) + v.sort_key AS sort_key,
+             v.type
       FROM (
         SELECT j.id AS id,
                CASE WHEN j.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
                j.next_run_at AS sort_key,
                j.type AS type,
+               j.verified_count AS verified_count,
+               j.regular_count AS regular_count,
                j.anime_id AS anime_id,
                ROW_NUMBER() OVER (
                  PARTITION BY j.anime_id
@@ -522,6 +533,8 @@ export async function claimJobs(
         FROM (
           SELECT j.id, j.next_run_at, j.type, j.payload,
                  a.publication_status AS publication_status,
+                 COALESCE(a.verified_episode_count, 0) AS verified_count,
+                 COALESCE(a.regular_episode_count, 0) AS regular_count,
                  json_extract(j.payload, '$.animeId') AS anime_id,
                  ep.number AS episode_number
           FROM jobs j
@@ -546,7 +559,12 @@ export async function claimJobs(
           WHERE r.status = 'RUNNING' AND r.type = 'verify'
             AND json_extract(r.payload, '$.animeId') = v.anime_id
         )
-      ORDER BY v.priority ASC, v.sort_key ASC, v.id ASC
+      ORDER BY v.priority ASC,
+               CASE
+                 WHEN v.regular_count > 0 AND v.verified_count >= v.regular_count - 1
+                 THEN 0 ELSE 1
+               END ASC,
+               v.sort_key ASC, v.id ASC
       LIMIT 1500
     ) z
   ), picked AS (
