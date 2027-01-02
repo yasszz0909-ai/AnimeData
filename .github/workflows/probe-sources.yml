@@ -7,6 +7,10 @@ on:
         description: "Daftar URL dipisah spasi (opsional)"
         required: false
         default: ""
+      proxy:
+        description: "Uji lewat proxy publik dari branch proxy-pool (1=ya)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -20,13 +24,32 @@ jobs:
         shell: bash
         env:
           INPUT_URLS: ${{ inputs.urls }}
+          INPUT_PROXY: ${{ inputs.proxy }}
         run: |
           set -u
           urls="$INPUT_URLS"
           if [ -z "$urls" ]; then
             urls="https://samehadaku.li/ https://oploverz.xin/ https://otakudesu.fit/ https://kuronime.sbs/ https://v20.kuramanime.ing/ https://v21.kuramanime.bet/ https://v20--kuramanime--ing.translate.goog/?_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en"
           fi
+          proxies=""
+          if [ "$INPUT_PROXY" = "1" ]; then
+            curl -sSL -m 20 -o /tmp/proxies.txt \
+              "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/proxy-pool/proxies.txt" || true
+            proxies=$(head -n 6 /tmp/proxies.txt 2>/dev/null || true)
+            echo "proxy diuji: $(printf '%s\n' $proxies | wc -l)"
+          fi
           for u in $urls; do
+            if [ -n "$proxies" ]; then
+              for p in $proxies; do
+                body=$(mktemp)
+                code=$(curl -sSL -x "http://$p" -o "$body" -w '%{http_code}' -m 25 --max-redirs 4 "$u" 2>/dev/null || echo "ERR")
+                size=$(wc -c < "$body")
+                title=$(grep -o -m1 -i '<title>[^<]*' "$body" | head -1 | sed 's/<title>//I' || true)
+                echo "$code | ${size}B | $u | $title | via $p"
+                rm -f "$body"
+              done
+              continue
+            fi
             body=$(mktemp)
             code=$(curl -sSL -o "$body" -w '%{http_code}' -m 25 --max-redirs 4 "$u" 2>/dev/null || echo "ERR")
             size=$(wc -c < "$body")
