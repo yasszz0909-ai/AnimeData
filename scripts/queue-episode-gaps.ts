@@ -125,6 +125,62 @@ async function detailCandidates(): Promise<DetailCandidate[]> {
   return out;
 }
 
+/**
+ * Judul ONGOING yang datanya sudah lama tidak disegarkan. Job `detail` dan
+ * `discover` memakai dedupe_key tetap sehingga sekali DONE tidak pernah
+ * diambil lagi; tanpa daftar ini episode baru tidak akan pernah muncul.
+ */
+async function ongoingCandidates(limit: number): Promise<DetailCandidate[]> {
+  const staleBefore = Date.now() - 6 * 60 * 60 * 1000;
+  const res = await client.execute({
+    sql: `SELECT a.id AS anime_id, a.title AS title, a.source_status AS source_status,
+                 s.source_key, s.source_anime_key
+            FROM anime a
+            JOIN anime_sources s ON s.anime_id = a.id
+           WHERE a.source_status = 'ONGOING'
+             AND COALESCE(a.content_policy, 'allowed') <> 'blocked'
+             AND a.updated_at < ?
+           ORDER BY a.updated_at ASC
+           LIMIT ?`,
+    args: [staleBefore, limit * 2],
+  });
+  const seen = new Set<string>();
+  const out: DetailCandidate[] = [];
+  for (const row of res.rows) {
+    const animeId = String(row.anime_id);
+    if (seen.has(animeId)) continue;
+    seen.add(animeId);
+    out.push({
+      animeId,
+      title: String(row.title ?? ""),
+      failed: 0,
+      sourceKey: String(row.source_key),
+      sourceAnimeKey: String(row.source_anime_key),
+      sourceStatus: String(row.source_status ?? "ONGOING"),
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Pindai ulang halaman discovery terbaru (harian) agar judul baru masuk. */
+function discoveryRefreshes(): Array<{ sourceKey: string; section: string; page: number }> {
+  const allow = (process.env.WORKER_SOURCE_ALLOWLIST ?? process.env.WORKER_SOURCE_ROTATION ?? "")
+    .split(/[,\s]+/)
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const sources =
+    allow.length > 0
+      ? allow
+      : ["samehadaku", "oploverz", "otakudesu", "kuronime", "kuramanime"];
+  const out: Array<{ sourceKey: string; section: string; page: number }> = [];
+  for (const sourceKey of sources) {
+    for (const page of [1, 2]) out.push({ sourceKey, section: "ongoing", page });
+    out.push({ sourceKey, section: "completed", page: 1 });
+  }
+  return out;
+}
+
 async function enqueue(
   sourceKey: string,
   type: "verify" | "detail",
@@ -156,6 +212,8 @@ async function enqueue(
 
 const verifyList = doVerify ? await verifyCandidates() : [];
 const detailList = doDetail ? await detailCandidates() : [];
+const ongoingList = doDetail ? await ongoingCandidates(limit) : [];
+const discoverList = discoveryRefreshes();
 
 console.log(
   JSON.stringify({
@@ -163,6 +221,8 @@ console.log(
     dayKey,
     verifyCandidates: verifyList.length,
     detailCandidates: detailList.length,
+    ongoingCandidates: ongoingList.length,
+    discoverRefreshes: discoverList.length,
     detailGap: detailList.reduce((sum, item) => sum + item.failed, 0),
     sampleDetail: detailList.slice(0, 5).map((item) => ({ title: item.title, missing: item.failed })),
   }),
@@ -200,7 +260,34 @@ if (!apply) {
     if (created) detailCreated += 1;
   }
 
-  console.log(JSON.stringify({ verifyCreated, detailCreated }));
+  let ongoingCreated = 0;
+  for (const item of ongoingList) {
+    const created = await enqueue(
+      item.sourceKey,
+      "detail",
+      {
+        sourceAnimeKey: item.sourceAnimeKey,
+        fallbackStatus: item.sourceStatus,
+      },
+      `detail:ongoing:${item.animeId}:${dayKey}`,
+    );
+    if (created) ongoingCreated += 1;
+  }
+
+  let discoverCreated = 0;
+  for (const item of discoverList) {
+    const created = await enqueue(
+      item.sourceKey,
+      "discover",
+      { section: item.section, page: item.page },
+      `discover:daily:${item.sourceKey}:${item.section}:${item.page}:${dayKey}`,
+    );
+    if (created) discoverCreated += 1;
+  }
+
+  console.log(
+    JSON.stringify({ verifyCreated, detailCreated, ongoingCreated, discoverCreated }),
+  );
 }
 
 client.close();
