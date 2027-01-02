@@ -184,11 +184,17 @@ async function tuneFromMetrics(sourceHealth: Json[]): Promise<Tuning | null> {
     }
   };
 
+  // Plafon concurrency dinaikkan dari 40 -> 80 supaya target PLAYABLE besar
+  // tetap bisa dikejar saat kesehatan sumber bagus. sourceConcurrency (jumlah
+  // permintaan paralel per sumber) ikut disetel karena itu yang menjadi batas
+  // nyata throughput HTTP; sebelumnya terkunci di 4 dan tidak pernah dituning.
   if (rate < 0.6) {
-    setNumber("concurrency", Number(config.concurrency ?? 24) * 0.7, 6, 40);
+    setNumber("concurrency", Number(config.concurrency ?? 24) * 0.7, 6, 80);
+    setNumber("sourceConcurrency", Number(config.sourceConcurrency ?? 4) * 0.7, 1, 12);
     setNumber("sourceMinDelayMs", Number(config.sourceMinDelayMs ?? 400) * 1.4, 250, 2000);
   } else if (rate > 0.9) {
-    setNumber("concurrency", Number(config.concurrency ?? 24) * 1.15, 6, 40);
+    setNumber("concurrency", Number(config.concurrency ?? 24) * 1.15, 6, 80);
+    setNumber("sourceConcurrency", Number(config.sourceConcurrency ?? 4) * 1.15, 1, 12);
     setNumber("sourceMinDelayMs", Number(config.sourceMinDelayMs ?? 400) * 0.85, 250, 2000);
   }
 
