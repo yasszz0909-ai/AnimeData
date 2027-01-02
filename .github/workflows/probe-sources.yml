@@ -30,7 +30,7 @@ jobs:
             body=$(mktemp)
             code=$(curl -sSL -o "$body" -w '%{http_code}' -m 25 --max-redirs 4 "$u" 2>/dev/null || echo "ERR")
             size=$(wc -c < "$body")
-            title=$(grep -o -m1 -i '<title>[^<]*' "$body" | head -1 | sed 's/<title>//I')
+            title=$(grep -o -m1 -i '<title>[^<]*' "$body" | head -1 | sed 's/<title>//I' || true)
             echo "$code | ${size}B | $u | $title"
             rm -f "$body"
           done
