@@ -489,9 +489,12 @@ async function main() {
     // Detail dan verify dirotasi bergantian. Tanpa ini antrean detail yang
     // menumpuk (next_run_at paling lama) selalu menang klaim dan job verify
     // tidak pernah terpanggil, sehingga judul tidak pernah jadi PLAYABLE.
+    // Porsi verify diperbesar (2 dari 3 giliran): laporan status menunjukkan
+    // ~85% job yang selesai adalah detail, padahal yang menaikkan judul ke
+    // PLAYABLE hanyalah verify. Detail tetap dapat giliran tiap putaran ke-3.
     const typeLanes: (string[] | undefined)[] = JOB_TYPE_ALLOWLIST.size
       ? [[...JOB_TYPE_ALLOWLIST]]
-      : [["verify"], ["detail", "discover"]];
+      : [["verify"], ["verify"], ["detail", "discover"]];
     let round = 0;
     while (
       processed + failed < MAX_JOBS &&
