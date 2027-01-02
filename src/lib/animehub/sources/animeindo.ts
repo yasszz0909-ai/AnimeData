@@ -114,8 +114,10 @@ export class AnimeindoAdapter implements AnimeSourceAdapter {
       });
     });
 
-    const pageText = cleanText($("div.detail").text());
-    const typeMatch = pageText.match(/\b(TV|Movie|OVA|ONA|Special)\b/);
+    // Situs ini tidak menampilkan label tipe di halaman detail; satu-satunya
+    // petunjuk yang bisa dipercaya ada di judul ("... Movie", "... (ONA)").
+    // Sinopsis tidak dipakai karena kata "special"/"movie" di sana bukan tipe.
+    const typeHint = title.match(/\b(TV|Movie|OVA|ONA|Special)\b/i);
 
     return {
       source: this.source,
@@ -127,7 +129,7 @@ export class AnimeindoAdapter implements AnimeSourceAdapter {
       latestEpisodeLabel: null,
       alternativeTitle: null,
       synopsis,
-      type: typeMatch ? typeMatch[1] : null,
+      type: typeHint ? typeHint[1] : null,
       year: null,
       totalEpisodes: episodes.length > 0 ? episodes.length : null,
       genres,
