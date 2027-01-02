@@ -1,0 +1,212 @@
+name: AnimeHub Enrich Loop (metadata, jadwal, trailer)
+
+# Enrichment berat dipisah dari rantai kolektor supaya siklus collect lebih
+# pendek (worker lebih sering dapat giliran). Workflow ini memakai grup
+# concurrency database yang sama sehingga tidak pernah menulis bersamaan.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 */2 * * *"
+
+concurrency:
+  group: animehub-collect-github-db
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  enrich:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Ambil database dari branch db-backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl -sSL -f -m 180 -o data/animehub.sqlite.gz \
+            "https://raw.githubusercontent.com/${{ github.repository }}/db-backup/animehub.sqlite.gz?t=$(date +%s)"
+          gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
+
+      - name: Jaga integritas database (pulihkan bila rusak)
+        uses: ./.github/actions/db-guard
+        with:
+          database: data/animehub.sqlite
+
+      - name: Isi metadata dari dataset offline
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          if [ ! -s data/anime-offline-database.json ]; then
+            curl -sSL -f -m 120 -o data/anime-offline-database.json \
+              "https://github.com/manami-project/anime-offline-database/releases/latest/download/anime-offline-database-minified.json"
+          fi
+          if [ -s data/anime-offline-database.json ]; then
+            npx tsx scripts/enrich-metadata.ts data/anime-offline-database.json
+            echo "enrich offline exit: $?"
+          else
+            echo "dataset offline tidak tersedia, lewati"
+          fi
+
+      - name: Isi metadata dari AniList
+        timeout-minutes: 12
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          ANILIST_LIMIT: "300"
+          ANILIST_DELAY_MS: "900"
+        run: |
+          set +e
+          npx tsx scripts/enrich-anilist.ts
+          echo "enrich anilist exit: $?"
+
+      - name: Isi metadata dari Jikan (MyAnimeList)
+        timeout-minutes: 10
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          JIKAN_LIMIT: "150"
+          JIKAN_DELAY_MS: "1100"
+        run: |
+          set +e
+          npx tsx scripts/enrich-jikan.ts
+          echo "enrich jikan exit: $?"
+
+      - name: Isi metadata dari Kitsu
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          KITSU_LIMIT: "150"
+          KITSU_DELAY_MS: "900"
+        run: |
+          set +e
+          npx tsx scripts/enrich-kitsu.ts
+          echo "enrich kitsu exit: $?"
+
+      - name: Isi metadata dari Shikimori
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          SHIKIMORI_LIMIT: "100"
+          SHIKIMORI_DELAY_MS: "800"
+        run: |
+          set +e
+          npx tsx scripts/enrich-shikimori.ts
+          echo "enrich shikimori exit: $?"
+
+      - name: Sinkron jadwal tayang (AniList)
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/sync-schedule.ts --if-stale 12
+          echo "schedule sync exit: $?"
+
+      - name: Isi trailer dari AniList
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/enrich-trailer.ts --all --limit 200
+          echo "trailer enrich exit: $?"
+
+      - name: Impor judul segera tayang (AniList)
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/import-upcoming.ts --limit 40
+          echo "upcoming import exit: $?"
+
+      - name: Turunkan musim & tahun dari tanggal tayang
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/derive-season.ts
+          echo "derive season exit: $?"
+
+      - name: Hitung ulang status publikasi
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/recompute-publications-turso.ts
+          echo "recompute exit: $?"
+
+      - name: Cek integritas SQLite
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/sqlite-check.ts
+          echo "sqlite check exit: $?"
+
+      - name: Simpan database ke branch db-backup
+        id: save
+        if: always()
+        uses: ./.github/actions/db-save
+        with:
+          database: data/animehub.sqlite
+          message: "chore(db): enrichment"
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tidak ada antre-diri: jadwal 2 jam sudah cukup dan antrean tidak
+      # menumpuk. Kegagalan tidak pernah memicu loop.
+      - name: Picu snapshot katalog
+        if: success() && steps.save.outputs.saved == 'true'
+        shell: bash
+        run: |
+          set +e
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/snapshot.yml/dispatches" \
+            -d '{"ref":"main"}')
+          echo "dispatch snapshot: HTTP $code"

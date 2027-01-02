@@ -12,6 +12,10 @@ on:
         description: "Kosongkan antrean job satu sumber (mis. otakudesu) sebelum worker"
         required: false
         default: ""
+      enrich:
+        description: "Jalankan enrichment di siklus collect (bawaan: hanya workflow Enrich Loop)"
+        required: false
+        default: ""
 
 concurrency:
   group: animehub-collect-github-db
@@ -293,6 +297,7 @@ jobs:
       # selalu dibatalkan karena fenomena "pending diganti yang baru" pada
       # concurrency group yang sama.
       - name: Isi metadata dari dataset offline
+        if: inputs.enrich == '1'
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
@@ -311,6 +316,7 @@ jobs:
           fi
 
       - name: Isi metadata dari AniList
+        if: inputs.enrich == '1'
         timeout-minutes: 12
         continue-on-error: true
         shell: bash
@@ -325,6 +331,7 @@ jobs:
           echo "enrich anilist exit: $?"
 
       - name: Isi metadata dari Jikan (MyAnimeList)
+        if: inputs.enrich == '1'
         timeout-minutes: 10
         continue-on-error: true
         shell: bash
@@ -341,6 +348,7 @@ jobs:
       # Sinkron jadwal tayang dari AniList. Dilakukan di sini karena collect
       # memegang kunci database (workflow terpisah selalu kalah antrean).
       - name: Isi metadata dari Kitsu
+        if: inputs.enrich == '1'
         timeout-minutes: 8
         continue-on-error: true
         shell: bash
@@ -355,6 +363,7 @@ jobs:
           echo "enrich kitsu exit: $?"
 
       - name: Isi metadata dari Shikimori
+        if: inputs.enrich == '1'
         timeout-minutes: 8
         continue-on-error: true
         shell: bash
@@ -369,6 +378,7 @@ jobs:
           echo "enrich shikimori exit: $?"
 
       - name: Sinkron jadwal tayang (AniList)
+        if: inputs.enrich == '1'
         timeout-minutes: 8
         continue-on-error: true
         shell: bash
@@ -381,6 +391,7 @@ jobs:
           echo "schedule sync exit: $?"
 
       - name: Isi trailer dari AniList
+        if: inputs.enrich == '1'
         timeout-minutes: 8
         continue-on-error: true
         shell: bash
@@ -393,6 +404,7 @@ jobs:
           echo "trailer enrich exit: $?"
 
       - name: Impor judul segera tayang (AniList)
+        if: inputs.enrich == '1'
         timeout-minutes: 5
         continue-on-error: true
         shell: bash
@@ -405,6 +417,7 @@ jobs:
           echo "upcoming import exit: $?"
 
       - name: Turunkan musim & tahun dari tanggal tayang
+        if: inputs.enrich == '1'
         shell: bash
         env:
           ANIMEHUB_DATABASE: turso
