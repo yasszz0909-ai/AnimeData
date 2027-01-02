@@ -240,15 +240,7 @@ async function searchMediaBatch(titles: string[]): Promise<MediaResult[][]> {
 function pickMatch(anime: AnimeRow, candidates: MediaResult[]): MediaResult | null {
   const keys = titleKeys(anime);
   for (const media of candidates) {
-    const candidateKeys = mediaTitleKeys(media);
-    let sameTitle = false;
-    for (const key of keys) {
-      if (candidateKeys.has(key)) {
-        sameTitle = true;
-        break;
-      }
-    }
-    if (!sameTitle) continue;
+    if (!keysAreSimilar(keys, mediaTitleKeys(media))) continue;
     const mediaYear = media.startDate?.year ?? null;
     if (anime.year && mediaYear && Math.abs(anime.year - mediaYear) > 1) continue;
     return media;
@@ -275,21 +267,51 @@ function mediaTitleKeys(media: MediaResult): Set<string> {
   return new Set(values.map(titleKey).filter(Boolean));
 }
 
+// Judul AniList sering menambah imbuhan ("(TV)", "Season 2", "Part 1") yang
+// tidak ada di judul sumber. Kata-kata ini dibuang sebelum membandingkan token.
+const TITLE_STOPWORDS = new Set([
+  "the", "a", "an", "of", "no", "wa", "ga", "to", "in", "on", "and",
+  "season", "part", "cour", "tv", "ova", "ona", "movie", "sub", "indo",
+]);
+
+function tokensOf(key: string): Set<string> {
+  const out = new Set<string>();
+  for (const token of key.split(" ")) {
+    if (token && !TITLE_STOPWORDS.has(token)) out.add(token);
+  }
+  return out;
+}
+
+/** Kemiripan token (Jaccard): 1 untuk judul identik. */
+function titleSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const token of a) if (b.has(token)) shared += 1;
+  const union = a.size + b.size - shared;
+  return union === 0 ? 0 : shared / union;
+}
+
+/** Cocok persis, atau ≥80% token sama (judul hanya beda imbuhan). */
+function keysAreSimilar(keys: Set<string>, candidateKeys: Set<string>): boolean {
+  for (const a of keys) {
+    if (candidateKeys.has(a)) return true;
+    const ta = tokensOf(a);
+    for (const b of candidateKeys) {
+      if (titleSimilarity(ta, tokensOf(b)) >= 0.8) return true;
+    }
+  }
+  return false;
+}
+
 /** Cocokkan kandidat dengan satu hasil AniList; tolak bila judul/tahun meragukan. */
 function resolve(anime: AnimeRow, media: MediaResult | null): Resolution {
   if (!media) return { kind: "unknown" };
 
   const keys = titleKeys(anime);
   const candidateKeys = mediaTitleKeys(media);
-  let sameTitle = false;
-  for (const key of keys) {
-    if (candidateKeys.has(key)) {
-      sameTitle = true;
-      break;
-    }
-  }
-  // Judul dari pencarian harus benar-benar cocok; kalau tidak, jangan sentuh data.
-  if (!sameTitle) return { kind: "unknown" };
+  // Cocok persis, atau beda imbuhan saja (lihat keysAreSimilar). Bila ragu,
+  // jangan sentuh data sama sekali.
+  if (!keysAreSimilar(keys, candidateKeys)) return { kind: "unknown" };
 
   // Tahun rilis AniList tidak boleh berselisih lebih dari 1 tahun dari data kita.
   const mediaYear = media.startDate?.year ?? null;
@@ -413,6 +435,18 @@ async function main(): Promise<void> {
   }
 
   const entries = await fetchSchedule();
+  // Pencocokan longgar untuk sweep: entri AniList yang judulnya hanya beda
+  // imbuhan ("Season 2", "(TV)") tetap menemukan anime kandidat.
+  const looseList = candidates.map((anime) => ({ anime, keys: [...titleKeys(anime)] }));
+  const fuzzyAnimeFor = (key: string): AnimeRow | undefined => {
+    const tokens = tokensOf(key);
+    for (const item of looseList) {
+      for (const candidateKey of item.keys) {
+        if (titleSimilarity(tokens, tokensOf(candidateKey)) >= 0.8) return item.anime;
+      }
+    }
+    return undefined;
+  };
   console.log(`entri jadwal AniList (8 hari): ${entries.length}`);
 
   const resolutions = new Map<string, Resolution>();
@@ -421,7 +455,7 @@ async function main(): Promise<void> {
     for (const title of entry.titles) {
       const key = titleKey(title);
       if (!key) continue;
-      const anime = byTitle.get(key);
+      const anime = byTitle.get(key) ?? fuzzyAnimeFor(key);
       if (!anime || resolutions.has(anime.id)) continue;
       // Tolak bila tahun rilis berbeda jauh (judul kembar / remake).
       if (anime.year && entryYear && Math.abs(anime.year - entryYear) > 1) continue;
