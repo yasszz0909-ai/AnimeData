@@ -384,7 +384,10 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
       ...$(".infozingle a[rel='tag']")
         .map((_, element) => cleanText($(element).text()))
         .get(),
-      ...$("a[href*='/genres/']")
+      // Tema baru menaruh genre asli di .genxed. JANGAN ambil semua tautan
+      // /genres/ di halaman: widget "judul lain" juga memuat tautan genre
+      // (Erotica, Hentai) sehingga judul normal salah diblokir content policy.
+      ...$(".genxed a")
         .map((_, element) => cleanText($(element).text()))
         .get(),
     ].filter(Boolean);
