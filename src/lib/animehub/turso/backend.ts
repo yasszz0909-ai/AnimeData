@@ -892,11 +892,13 @@ export async function applyAnimeDetail(
     preserveMetadata = Number(others.rows[0]?.count ?? 0) > 0;
   }
 
+  const incomingType = args.type?.trim() || "";
+  const genresJson = json(genres, []);
   const animeSet = [
-    "type = ?",
-    "year = ?",
-    "total_episodes = ?",
-    "genres = ?",
+    "type = CASE WHEN ? <> '' THEN ? ELSE type END",
+    "year = COALESCE(?, year)",
+    "total_episodes = COALESCE(?, total_episodes)",
+    "genres = CASE WHEN ? <> '[]' THEN ? ELSE genres END",
     "source_status = ?",
     "content_policy = NULL",
     "content_policy_reason = NULL",
@@ -904,25 +906,36 @@ export async function applyAnimeDetail(
     "updated_at = ?",
   ];
   const animeArgs: (string | number | null)[] = [
-    args.type?.trim() || "",
+    incomingType,
+    incomingType,
     args.year ?? null,
     args.totalEpisodes ?? null,
-    json(genres, []),
+    genresJson,
+    genresJson,
     args.sourceStatus,
     now,
   ];
   if (!preserveMetadata) {
+    // Sumber dengan metadata tipis (mis. Animeindo tanpa tipe) tidak boleh
+    // mengosongkan metadata yang sudah benar dari sumber lain.
+    const incomingAlt = args.alternativeTitle?.trim() || "";
+    const incomingSynopsis = args.synopsis?.trim() || "";
+    const incomingPoster = args.posterUrl?.trim() || "";
     animeSet.unshift(
-      "title = ?",
-      "title_alt = ?",
-      "synopsis = ?",
-      "poster_url = ?",
+      "title = CASE WHEN ? <> '' THEN ? ELSE title END",
+      "title_alt = CASE WHEN ? <> '' THEN ? ELSE title_alt END",
+      "synopsis = CASE WHEN ? <> '' THEN ? ELSE synopsis END",
+      "poster_url = CASE WHEN ? <> '' THEN ? ELSE poster_url END",
     );
     animeArgs.unshift(
       title,
-      args.alternativeTitle?.trim() || null,
-      args.synopsis?.trim() || null,
-      args.posterUrl?.trim() || null,
+      title,
+      incomingAlt,
+      incomingAlt,
+      incomingSynopsis,
+      incomingSynopsis,
+      incomingPoster,
+      incomingPoster,
     );
   }
 
