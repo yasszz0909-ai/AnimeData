@@ -442,6 +442,10 @@ export async function requeueDiscoveryPage(
 }
 
 let lastQuarantineLog = "";
+// Masa percobaan (probation): 1 dari 5 klaim (20 %) tetap membuka sumber
+// yang sedang dikarantina supaya pemulihannya cepat terdeteksi.
+let probationCounter = 0;
+const PROBATION_EVERY = 5;
 
 /**
  * Sumber yang sedang diblokir (mayoritas kegagalan terakhir berupa 403/429)
@@ -489,11 +493,15 @@ export async function claimJobs(
     ?.map((sourceKey) => sourceKey.trim())
     .filter(Boolean);
 
-  // Karantina hanya berlaku bila masih ada sumber lain yang bisa dikerjakan.
+  // Karantina ditegakkan saat klaim. Dulu, bila sumber giliran sedang
+  // dikarantina, daftar karantina dikosongkan sehingga job sumber mati tetap
+  // diklaim. Sekarang 1 dari 5 klaim (masa percobaan 20 %) saja yang membuka
+  // karantina; giliran lainnya mengembalikan 0 job sehingga worker pindah ke
+  // sumber sehat lewat klaim cadangan.
   let quarantined = await quarantinedSources(executor);
-  if (sourceKeys?.length) {
-    const healthy = sourceKeys.filter((sourceKey) => !quarantined.includes(sourceKey));
-    if (healthy.length === 0) quarantined = [];
+  probationCounter = (probationCounter + 1) % PROBATION_EVERY;
+  if (quarantined.length > 0 && probationCounter === 0) {
+    quarantined = [];
   }
   const quarantineList = quarantined.map((sourceKey) => `'${sourceKey}'`).join(",");
   const quarantineKey = quarantined.join(",");
