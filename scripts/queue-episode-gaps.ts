@@ -183,7 +183,7 @@ function discoveryRefreshes(): Array<{ sourceKey: string; section: string; page:
 
 async function enqueue(
   sourceKey: string,
-  type: "verify" | "detail",
+  type: "verify" | "detail" | "discover",
   payload: Record<string, unknown>,
   dedupeKey: string,
 ): Promise<boolean> {
