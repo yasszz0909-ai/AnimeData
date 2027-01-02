@@ -1,0 +1,27 @@
+name: Ping IndexNow (SEO)
+
+# Memberi tahu mesin pencari (Bing, Yandex, Seznam, Naver) tentang URL
+# watch/studio terbaru. Ringan: hanya membaca sitemap produksi.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 3 * * *"
+
+concurrency:
+  group: animehub-indexnow
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Kirim URL ke IndexNow
+        run: npx --yes tsx scripts/indexnow-ping.ts
