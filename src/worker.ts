@@ -13,6 +13,10 @@ const LEASE_MS = Number(process.env.WORKER_LEASE_MS ?? 15 * 60 * 1000);
 const MAX_DISCOVERY_PAGE = Number(process.env.MAX_DISCOVERY_PAGE ?? 240);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY ?? 3));
 const IDLE_WAIT_MS = 180_000;
+// Jalur cepat OnGoing: tiap 15 menit, detail anime ONGOING + halaman discover
+// "ongoing" halaman 1 diulang supaya episode baru cepat ketahuan.
+const HOT_INTERVAL_MS = Math.max(60_000, Number(process.env.WORKER_HOT_INTERVAL_MS ?? 15 * 60 * 1000));
+const HOT_LIMIT = Math.max(0, Number(process.env.WORKER_HOT_LIMIT ?? 40));
 const NON_ANIME_TYPE = /\b(live[\s-]?action|tokusatsu|dorama)\b/i;
 // Bump this when old episode identifiers must be re-verified. The prefix
 // creates fresh episodeSources and verification jobs without touching the
@@ -336,6 +340,7 @@ async function processDetail(job: ClaimedJob) {
     totalEpisodes: detail.totalEpisodes ?? undefined,
     genres: detail.genres,
     sourceStatus: detail.sourceStatus,
+    hot: (job.payload as { hot?: boolean }).hot === true,
     episodes: detail.episodes.map((episode) => ({
       sourceEpisodeKey: `${
         (job.payload as { episodeKeyPrefix?: string }).episodeKeyPrefix ??
@@ -444,6 +449,31 @@ async function main() {
   if (JOB_TYPE_ALLOWLIST.size === 0 || JOB_TYPE_ALLOWLIST.has("discover")) {
     await seedInitialJobs();
     await resumeStalledDiscovery();
+  }
+
+  // Jalur cepat OnGoing (hot lane). Berjalan di latar: mengembalikan detail
+  // anime ONGOING + discover halaman 1 ke antrean dengan prioritas tertinggi
+  // sehingga episode baru tampil tanpa menunggu siklus penuh 76 menit.
+  let hotTimer: ReturnType<typeof setInterval> | undefined;
+  if (HOT_LIMIT > 0 && (JOB_TYPE_ALLOWLIST.size === 0 || JOB_TYPE_ALLOWLIST.has("detail"))) {
+    const hotTick = async () => {
+      try {
+        const result = await store.requeueOngoingHotLane({
+          sourceKeys: activeSources(),
+          olderThanMs: HOT_INTERVAL_MS,
+          limit: HOT_LIMIT,
+        });
+        if (result.details || result.discovers) {
+          console.log(
+            `[hot] ${result.details} detail + ${result.discovers} discover ONGOING diulang`
+          );
+        }
+      } catch (error) {
+        console.error(`[hot] gagal: ${errorMessage(error)}`);
+      }
+    };
+    await hotTick();
+    hotTimer = setInterval(() => void hotTick(), HOT_INTERVAL_MS);
   }
 
   const runSlot = async (slot: number) => {
@@ -596,6 +626,7 @@ async function main() {
   await Promise.all(
     Array.from({ length: CONCURRENCY }, (_, slot) => runSlot(slot))
   );
+  if (hotTimer) clearInterval(hotTimer);
 
   console.log(
     JSON.stringify({

@@ -51,6 +51,11 @@ export interface WorkerStore {
     sourceKey: string;
     episodeId: string;
   }): Promise<boolean>;
+  requeueOngoingHotLane(args: {
+    sourceKeys: string[];
+    olderThanMs?: number;
+    limit?: number;
+  }): Promise<{ details: number; discovers: number }>;
   latestDiscoveryPage(args: {
     sourceKey: string;
     section: string;
@@ -201,6 +206,14 @@ function createTursoStore(collectorToken: string): WorkerStore {
     async requeueDetailForDeadLink(args) {
       return withWrite((tx) =>
         turso.requeueDetailForDeadLink(tx, {
+          token: collectorToken,
+          ...args,
+        }),
+      );
+    },
+    async requeueOngoingHotLane(args) {
+      return withWrite((tx) =>
+        turso.requeueOngoingHotLane(tx, {
           token: collectorToken,
           ...args,
         }),

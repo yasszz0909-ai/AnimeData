@@ -53,6 +53,8 @@ export interface AnimeDetailInput {
   genres: string[];
   sourceStatus: SourceStatus;
   episodes: SourceEpisode[];
+  /** Job dari jalur cepat OnGoing: verify episode barunya didahulukan. */
+  hot?: boolean;
 }
 
 export interface DiscoveryBatchResult {
@@ -337,6 +339,70 @@ export async function requeueDetailForDeadLink(
   return result.rowsAffected > 0;
 }
 
+/**
+ * Jalur cepat OnGoing (hot lane).
+ *
+ * Tiap beberapa menit: detail anime ONGOING yang sudah DONE dikembalikan ke
+ * QUEUED (diberi tanda payload.hot) dan halaman discover "ongoing" halaman 1
+ * diulang, supaya episode baru ketahuan tanpa menunggu siklus penuh.
+ * Dibatasi `limit` per panggilan agar tidak membanjiri antrean.
+ */
+export async function requeueOngoingHotLane(
+  executor: QueryExecutor,
+  args: {
+    token: string;
+    sourceKeys: string[];
+    olderThanMs?: number;
+    limit?: number;
+  },
+): Promise<{ details: number; discovers: number }> {
+  assertCollectorToken(args.token);
+  const now = Date.now();
+  const cutoff = now - (args.olderThanMs ?? 15 * 60 * 1000);
+  const limit = Math.min(Math.max(args.limit ?? 40, 1), 200);
+  const sourceKeys = args.sourceKeys
+    .map((sourceKey) => sourceKey.trim())
+    .filter((sourceKey) => /^[a-z0-9_]+$/i.test(sourceKey));
+  if (sourceKeys.length === 0) return { details: 0, discovers: 0 };
+  const placeholders = sourceKeys.map(() => "?").join(",");
+
+  const details = await executor.execute({
+    sql: `UPDATE jobs
+      SET status = 'QUEUED', lease_owner = NULL, lease_until = NULL,
+          next_run_at = ?, payload = json_set(payload, '$.hot', 1), updated_at = ?
+      WHERE id IN (
+        SELECT j.id FROM jobs j
+        JOIN anime_sources s
+          ON s.source_key = j.source_key
+         AND s.source_anime_key = json_extract(j.payload, '$.sourceAnimeKey')
+        WHERE j.type = 'detail' AND j.status = 'DONE'
+          AND j.source_key IN (${placeholders})
+          AND UPPER(COALESCE(s.source_status, '')) = 'ONGOING'
+          AND j.updated_at <= ?
+        ORDER BY j.updated_at ASC
+        LIMIT ?
+      )`,
+    args: [now, now, ...sourceKeys, cutoff, limit],
+  });
+
+  const discovers = await executor.execute({
+    sql: `UPDATE jobs
+      SET status = 'QUEUED', lease_owner = NULL, lease_until = NULL,
+          next_run_at = ?, payload = json_set(payload, '$.hot', 1), updated_at = ?
+      WHERE type = 'discover' AND status = 'DONE'
+        AND dedupe_key IN (${placeholders})
+        AND updated_at <= ?`,
+    args: [
+      now,
+      now,
+      ...sourceKeys.map((sourceKey) => `discover:${sourceKey}:ongoing:1`),
+      cutoff,
+    ],
+  });
+
+  return { details: details.rowsAffected, discovers: discovers.rowsAffected };
+}
+
 export async function latestDiscoveryPage(
   executor: QueryExecutor,
   args: { token: string; sourceKey: string; section: string },
@@ -472,9 +538,11 @@ export async function claimJobs(
     -- Catalog growth (detail + discovery) and making hidden titles public
     -- (verify) share the first tier so neither starves the other; verification
     -- of titles that already play is the lower tier.
-    SELECT id, 1 AS priority, next_run_at AS sort_key, type
+    SELECT id,
+           CASE WHEN json_extract(payload, '$.hot') = 1 THEN 0 ELSE 1 END AS priority,
+           next_run_at AS sort_key, type
     FROM (
-      SELECT id, next_run_at, type
+      SELECT id, next_run_at, type, payload
       FROM jobs
       WHERE status = 'QUEUED' AND type = 'detail' AND next_run_at <= ?${sourceFilter}${quarantineFilter}
         AND NOT EXISTS (
@@ -489,9 +557,11 @@ export async function claimJobs(
       LIMIT ?
     )
     UNION ALL
-    SELECT id, 1 AS priority, next_run_at AS sort_key, type
+    SELECT id,
+           CASE WHEN json_extract(payload, '$.hot') = 1 THEN 0 ELSE 1 END AS priority,
+           next_run_at AS sort_key, type
     FROM (
-      SELECT id, next_run_at, type
+      SELECT id, next_run_at, type, payload
       FROM jobs
       WHERE status = 'QUEUED' AND type = 'discover' AND next_run_at <= ?${sourceFilter}${quarantineFilter}
       ORDER BY next_run_at ASC
@@ -516,7 +586,11 @@ export async function claimJobs(
              v.type
       FROM (
         SELECT j.id AS id,
-               CASE WHEN j.publication_status = 'PLAYABLE' THEN 2 ELSE 1 END AS priority,
+               CASE
+                 WHEN json_extract(j.payload, '$.hot') = 1 THEN 0
+                 WHEN j.publication_status = 'PLAYABLE' THEN 2
+                 ELSE 1
+               END AS priority,
                j.next_run_at AS sort_key,
                j.type AS type,
                j.verified_count AS verified_count,
@@ -1104,6 +1178,7 @@ export async function applyAnimeDetail(
               episodeId,
               episodeSourceId,
               sourceEpisodeUrl: episode.sourceUrl,
+              hot: args.hot === true,
             },
             {},
           ),
