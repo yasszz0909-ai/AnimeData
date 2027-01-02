@@ -607,9 +607,13 @@ async function main() {
             }
           }
           // Kegagalan struktural: halaman episode terbaca normal tetapi tidak
-          // memuat embed sama sekali. Mengulang 8 kali hanya membakar slot
-          // klaim, jadi langsung ditutup sebagai FAILED.
-          const structural = /Tidak ada embed .* di halaman episode/i.test(message);
+          // memuat embed sama sekali, atau server player sumber memang belum
+          // tersedia. Mengulang 8 kali hanya membakar slot klaim, jadi
+          // langsung ditutup sebagai FAILED.
+          const structural =
+            /Tidak ada embed .* di halaman episode|Server player .* belum tersedia/i.test(
+              message
+            );
           if (structural || job.attempts >= MAX_ATTEMPTS) {
             await completeJob(job, "FAILED", message);
           } else {
