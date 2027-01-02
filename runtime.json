@@ -1,19 +1,19 @@
 {
-    "concurrency":  40,
-    "maxJobs":  6000,
-    "maxRuntimeMs":  5100000,
-    "leaseMs":  900000,
-    "maxAttempts":  8,
-    "sourceMinDelayMs":  255,
-    "sourceConcurrency":  4,
-    "sourceAllowlist":  "samehadaku,oploverz,otakudesu,kuronime,kuramanime",
-    "sourceBaseUrls":  {
-                           "samehadaku":  "https://samehadaku.li",
-                           "oploverz":  "https://aku.oploverz.diy",
-                           "otakudesu":  "https://otakudesu.or.at",
-                           "kuramanime":  "https://v21.kuramanime.bet",
-                           "kuronime":  "https://kuronime.sbs"
-                       },
-    "breakerThreshold":  8,
-    "breakerCooldownMs":  600000
+  "concurrency": 40,
+  "maxJobs": 6000,
+  "maxRuntimeMs": 5100000,
+  "leaseMs": 900000,
+  "maxAttempts": 8,
+  "sourceMinDelayMs": 250,
+  "sourceConcurrency": 4,
+  "sourceAllowlist": "samehadaku,oploverz,otakudesu,kuronime,kuramanime",
+  "sourceBaseUrls": {
+    "samehadaku": "https://samehadaku.li",
+    "oploverz": "https://aku.oploverz.diy",
+    "otakudesu": "https://otakudesu.or.at",
+    "kuramanime": "https://v21.kuramanime.bet",
+    "kuronime": "https://kuronime.sbs"
+  },
+  "breakerThreshold": 8,
+  "breakerCooldownMs": 600000
 }
