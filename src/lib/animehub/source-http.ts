@@ -350,6 +350,14 @@ export interface MediaProbeResult {
   finalUrl: string;
 }
 
+function startsWithText(bytes: Uint8Array, text: string): boolean {
+  if (bytes.length < text.length) return false;
+  for (let i = 0; i < text.length; i += 1) {
+    if (bytes[i] !== text.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 function looksLikeVideo(bytes: Uint8Array): boolean {
   if (bytes.length < 8) return false;
   // ISO BMFF (MP4/M4V): bytes 4..7 are "ftyp".
@@ -360,6 +368,14 @@ function looksLikeVideo(bytes: Uint8Array): boolean {
   if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
     return true;
   }
+  // HLS playlist (.m3u8) — sumber seperti Otakudesu/Kuronime menyajikan HLS.
+  if (startsWithText(bytes, "#EXTM3U")) return true;
+  // MPEG-TS: sync byte 0x47 dan berulang tiap 188 byte.
+  if (bytes[0] === 0x47 && (bytes.length < 189 || bytes[188] === 0x47)) return true;
+  // FLV.
+  if (startsWithText(bytes, "FLV")) return true;
+  // AVI (RIFF....AVI ).
+  if (startsWithText(bytes, "RIFF") && startsWithText(bytes.subarray(8), "AVI ")) return true;
   return false;
 }
 
@@ -416,7 +432,12 @@ export async function probeMediaStream(
       throw new SourceRequestError("Media kosong atau terlalu pendek", url, response.status);
     }
     if (!looksLikeVideo(firstChunk)) {
-      throw new SourceRequestError("Byte awal bukan video yang dikenal", url, response.status);
+      const head = Buffer.from(firstChunk.subarray(0, 8)).toString("hex");
+      throw new SourceRequestError(
+        `Byte awal bukan video yang dikenal (content-type=${contentType ?? "?"}, awal=${head})`,
+        url,
+        response.status
+      );
     }
 
     return {
