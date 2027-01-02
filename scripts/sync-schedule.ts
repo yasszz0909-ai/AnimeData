@@ -56,6 +56,8 @@ const MAX_PAGES = 120;
 const WINDOW_SECONDS = 8 * 24 * 3600;
 const SEARCH_DELAY_MS = 2200;
 const BATCH_SIZE = 8;
+/** Jumlah batch pencarian judul yang berjalan bersamaan. */
+const SEARCH_PARALLEL = 3;
 
 interface AnimeRow {
   id: string;
@@ -443,24 +445,39 @@ async function main(): Promise<void> {
 
   const searchRound = async (targets: AnimeRow[], titleIndex: number): Promise<void> => {
     const queue = targets.slice(0, titleIndex === 0 ? (LIMIT_ARG ?? targets.length) : targets.length);
+    const batches: AnimeRow[][] = [];
     for (let start = 0; start < queue.length; start += BATCH_SIZE) {
-      const batch = queue.slice(start, start + BATCH_SIZE);
-      const searchable = batch.filter((anime) => Boolean(anime.titles[titleIndex]));
-      for (const anime of batch) {
-        if (!anime.titles[titleIndex]) resolutions.set(anime.id, { kind: "unknown" });
-      }
-      if (searchable.length > 0) {
-        const results = await searchMediaBatch(searchable.map((anime) => anime.titles[titleIndex]));
-        searchable.forEach((anime, index) => {
-          searched += 1;
-          resolutions.set(anime.id, resolve(anime, pickMatch(anime, results[index] ?? [])));
-        });
-      }
-      console.log(`  dicari ${Math.min(start + BATCH_SIZE, queue.length)}/${queue.length}`);
-      if (start + BATCH_SIZE < queue.length) {
+      batches.push(queue.slice(start, start + BATCH_SIZE));
+    }
+    for (const anime of queue) {
+      if (!anime.titles[titleIndex]) resolutions.set(anime.id, { kind: "unknown" });
+    }
+    // Beberapa batch berjalan paralel: pencarian 900 judul butuh ~27 menit bila
+    // berurutan sehingga run terpotong timeout. 3 batch sekaligus masih jauh di
+    // bawah batas 90 permintaan/menit AniList.
+    let cursor = 0;
+    let done = 0;
+    const lane = async (): Promise<void> => {
+      for (;;) {
+        const batch = batches[cursor];
+        cursor += 1;
+        if (!batch) return;
+        const searchable = batch.filter((anime) => Boolean(anime.titles[titleIndex]));
+        if (searchable.length > 0) {
+          const results = await searchMediaBatch(searchable.map((anime) => anime.titles[titleIndex]));
+          searchable.forEach((anime, index) => {
+            searched += 1;
+            resolutions.set(anime.id, resolve(anime, pickMatch(anime, results[index] ?? [])));
+          });
+        }
+        done += batch.length;
+        console.log(`  dicari ${Math.min(done, queue.length)}/${queue.length}`);
         await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
       }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(SEARCH_PARALLEL, Math.max(batches.length, 1)) }, () => lane()),
+    );
   };
 
   await searchRound(

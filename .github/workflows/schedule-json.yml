@@ -24,7 +24,9 @@ jobs:
   schedule:
     name: Susun jadwal JSON
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Pencarian judul ke AniList bisa makan ~30-45 menit saat katalog publik
+    # besar (900+ judul ONGOING); 30 menit membuat run terpotong di tengah.
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
