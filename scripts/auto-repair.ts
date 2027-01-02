@@ -320,6 +320,45 @@ async function requeueFailedJobs(client: Client, max: number): Promise<void> {
   }
 }
 
+/**
+ * Beri kesempatan kedua untuk job FAILED yang sudah mencapai max_attempts.
+ * Job seperti ini tidak akan pernah dicoba lagi setelah satu bug sumber
+ * diperbaiki (misal domain mirror berubah). Dibatasi `max` per run dan hanya
+ * sekali per hari per job agar tidak berputar tanpa akhir.
+ */
+async function reviveExhaustedJobs(client: Client, max: number): Promise<void> {
+  const category = "failed_jobs_exhausted";
+  const out = outcome(category);
+  const now = Date.now();
+  const maxAttempts = Number(process.env.WORKER_MAX_ATTEMPTS ?? 8);
+  const rows = await client.execute({
+    sql: `SELECT j.id FROM jobs j
+          WHERE j.status = 'FAILED'
+            AND j.attempts >= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM repair_events r
+              WHERE r.dedupe_key = 'repair:' || ? || ':' || ? || ':revive-failed:' || j.id
+            )
+          ORDER BY j.updated_at ASC LIMIT ?`,
+    args: [maxAttempts, dayKey, category, max],
+  });
+  out.attempted = rows.rows.length;
+  for (const row of rows.rows) {
+    const id = String(row.id);
+    const updated = await client.execute({
+      sql: `UPDATE jobs SET status='QUEUED', attempts=0, next_run_at=?, updated_at=?
+            WHERE id=? AND status='FAILED'`,
+      args: [now, now, id],
+    });
+    if (updated.rowsAffected > 0) {
+      out.applied += 1;
+      await logEvent(client, category, "revive-failed", id, "attempts direset");
+    } else {
+      out.skipped += 1;
+    }
+  }
+}
+
 /** Enqueue ulang job detail untuk anime yang bermasalah. */
 async function enqueueDetailJobs(
   client: Client,
@@ -566,6 +605,8 @@ async function main() {
         await requeueStaleJobs(client, limit);
       } else if (finding.category === "failed_jobs_retryable") {
         await requeueFailedJobs(client, limit);
+      } else if (finding.category === "failed_jobs_exhausted") {
+        await reviveExhaustedJobs(client, limit);
       } else if (finding.category === "missing_metadata") {
         const rows = await client.execute({
           sql: `SELECT id, slug, source_status FROM anime

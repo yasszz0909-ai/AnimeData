@@ -177,6 +177,35 @@ export async function scanAnomalies(
     });
   }
 
+  // 3b. Job FAILED yang sudah mencapai max_attempts: perlu kesempatan kedua
+  // setelah bug sumber diperbaiki (misal domain sumber berubah).
+  {
+    const total = await count(
+      client,
+      `SELECT COUNT(*) AS n FROM jobs WHERE status = 'FAILED' AND attempts >= ?`,
+      [DOCTOR_MAX_ATTEMPTS],
+    );
+    const list = await samples(
+      client,
+      `SELECT id AS target,
+              type || ' · ' || source_key || ' · attempts ' || attempts || ' · ' ||
+              COALESCE(last_error, '') AS detail
+       FROM jobs WHERE status = 'FAILED' AND attempts >= ?
+       ORDER BY updated_at ASC LIMIT ?`,
+      [DOCTOR_MAX_ATTEMPTS, sampleLimit],
+      sampleLimit,
+    );
+    findings.push({
+      category: "failed_jobs_exhausted",
+      label: "Job FAILED sudah mencapai max_attempts",
+      severity: "warning",
+      count: total,
+      samples: list,
+      repair: "revive-failed",
+      destructive: false,
+    });
+  }
+
   // 4. Episode tanpa nomor.
   {
     const where = `e.is_special = 0 AND e.number IS NULL`;
