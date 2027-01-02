@@ -23,6 +23,7 @@ type Row = {
   synopsis: string | null;
   studio: string | null;
   season: string | null;
+  first_aired_at: number | null;
 };
 
 type Media = {
@@ -31,7 +32,11 @@ type Media = {
   synonyms?: string[] | null;
   format?: string | null;
   episodes?: number | null;
-  startDate?: { year?: number | null } | null;
+  startDate?: {
+    year?: number | null;
+    month?: number | null;
+    day?: number | null;
+  } | null;
   coverImage?: { large?: string | null } | null;
   description?: string | null;
   season?: string | null;
@@ -51,7 +56,7 @@ const QUERY = `query ($search: String) {
       synonyms
       format
       episodes
-      startDate { year }
+      startDate { year month day }
       coverImage { large }
       description(asHtml: false)
       season
@@ -185,7 +190,7 @@ async function fetchMedia(search: string): Promise<Media[]> {
 const client = createAnimeHubTursoClient();
 await ensureTursoSchema(client);
 const result = await client.execute({
-  sql: `SELECT id, title, title_alt, poster_url, type, year, synopsis, studio, season
+  sql: `SELECT id, title, title_alt, poster_url, type, year, synopsis, studio, season, first_aired_at
         FROM anime
         WHERE (
             publication_status = 'HIDDEN'
@@ -201,6 +206,7 @@ const result = await client.execute({
             AND (
               TRIM(COALESCE(studio, '')) = ''
               OR TRIM(COALESCE(season, '')) = ''
+              OR first_aired_at IS NULL
             )
           )
         ORDER BY CASE publication_status
@@ -215,6 +221,20 @@ const result = await client.execute({
 const rows = result.rows as unknown as Row[];
 console.log(`kandidat: ${rows.length}`);
 
+function firstAiredFrom(
+  startDate:
+    | { year?: number | null; month?: number | null; day?: number | null }
+    | null
+    | undefined
+): number | null {
+  const year = startDate?.year;
+  const month = startDate?.month;
+  const day = startDate?.day;
+  if (!year || !month || !day) return null;
+  const time = Date.UTC(year, month - 1, day);
+  return Number.isFinite(time) ? time : null;
+}
+
 let matched = 0;
 let changed = 0;
 let filledPoster = 0;
@@ -223,6 +243,7 @@ let filledYear = 0;
 let filledSynopsis = 0;
 let filledStudio = 0;
 let filledSeason = 0;
+let filledFirstAired = 0;
 
 for (const row of rows) {
   const titles = [row.title, row.title_alt].filter((name): name is string => Boolean(name));
@@ -257,13 +278,15 @@ for (const row of rows) {
       .filter(Boolean)[0] ||
     "";
   const season = (row.season ?? "").trim() || (picked.season ?? "").trim();
+  const firstAired = row.first_aired_at ?? firstAiredFrom(picked.startDate);
   const same =
     poster === (row.poster_url ?? "") &&
     type === (row.type ?? "") &&
     year === row.year &&
     synopsis === (row.synopsis ?? "") &&
     studio === (row.studio ?? "") &&
-    season === (row.season ?? "");
+    season === (row.season ?? "") &&
+    firstAired === row.first_aired_at;
   if (same || (!poster && !type && year === null && !synopsis)) continue;
 
   if (!dryRun) {
@@ -274,9 +297,19 @@ for (const row of rows) {
                 year = COALESCE(year, ?),
                 synopsis = CASE WHEN TRIM(COALESCE(synopsis, '')) = '' THEN ? ELSE synopsis END,
                 studio = CASE WHEN TRIM(COALESCE(studio, '')) = '' THEN ? ELSE studio END,
-                season = CASE WHEN TRIM(COALESCE(season, '')) = '' THEN ? ELSE season END
+                season = CASE WHEN TRIM(COALESCE(season, '')) = '' THEN ? ELSE season END,
+                first_aired_at = COALESCE(first_aired_at, ?)
             WHERE id = ?`,
-      args: [poster, type, year, synopsis || null, studio || null, season || null, row.id],
+      args: [
+        poster,
+        type,
+        year,
+        synopsis || null,
+        studio || null,
+        season || null,
+        firstAired,
+        row.id,
+      ],
     });
   }
   changed += 1;
@@ -286,6 +319,7 @@ for (const row of rows) {
   if (!(row.synopsis ?? "").trim() && synopsis) filledSynopsis += 1;
   if (!(row.studio ?? "").trim() && studio) filledStudio += 1;
   if (!(row.season ?? "").trim() && season) filledSeason += 1;
+  if (row.first_aired_at === null && firstAired !== null) filledFirstAired += 1;
 }
 
 console.log(
@@ -299,6 +333,7 @@ console.log(
     filledSynopsis,
     filledStudio,
     filledSeason,
+    filledFirstAired,
   }),
 );
 client.close();
