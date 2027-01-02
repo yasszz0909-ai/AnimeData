@@ -289,7 +289,7 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
           COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
           MAX_DISCOVERY_PAGE: "1000"
-          OTAKUDESU_BASE_URL: "https://otakudesu.or.at"
+          OTAKUDESU_BASE_URL: "https://otakudesu.fit"
           SAMEHADAKU_BASE_URL: "https://samehadaku.li"
           OPLOVERZ_SITE_URL: "https://oploverz.xin"
           SOURCE_MIRROR: "1"

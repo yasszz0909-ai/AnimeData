@@ -16,3 +16,7 @@ snapshot/
 
 # Database SQLite lokal (backup otomatis ada di branch db-backup)
 data/
+
+# Berkas sementara lokal (jangan pernah ikut ke repo)
+.tmp-db/
+

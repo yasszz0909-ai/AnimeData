@@ -19,7 +19,7 @@ function envUrl(name: string, fallback: string): string {
 
 export const OTAKUDESU_BASE_URL = envUrl(
   "OTAKUDESU_BASE_URL",
-  "https://otakudesu.or.at",
+  "https://otakudesu.fit",
 );
 export const OTAKUDESU_ALLOWED_IMAGE_HOSTS = new Set([
   new URL(OTAKUDESU_BASE_URL).host,

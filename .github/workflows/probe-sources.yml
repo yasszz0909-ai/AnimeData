@@ -24,7 +24,7 @@ jobs:
           set -u
           urls="$INPUT_URLS"
           if [ -z "$urls" ]; then
-            urls="https://samehadaku.li/ https://aku.oploverz.diy/ https://otakudesu.or.at/ https://kuronime.sbs/ https://v20.kuramanime.ing/ https://v21.kuramanime.bet/ https://v20--kuramanime--ing.translate.goog/?_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en"
+            urls="https://samehadaku.li/ https://oploverz.xin/ https://otakudesu.fit/ https://kuronime.sbs/ https://v20.kuramanime.ing/ https://v21.kuramanime.bet/ https://v20--kuramanime--ing.translate.goog/?_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en"
           fi
           for u in $urls; do
             body=$(mktemp)

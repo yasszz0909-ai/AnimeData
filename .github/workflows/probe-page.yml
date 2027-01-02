@@ -6,7 +6,7 @@ on:
       url:
         description: URL halaman yang diperiksa
         required: true
-        default: "https://otakudesu.or.at/"
+        default: "https://otakudesu.fit/"
       pattern:
         description: Pola grep tambahan (regex ERE)
         required: false
