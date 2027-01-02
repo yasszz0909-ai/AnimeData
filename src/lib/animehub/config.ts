@@ -46,12 +46,15 @@ export const KURAMANIME_BASE_URL = envUrl(
   "https://v20.kuramanime.ing",
 );
 
+export const ANIMEINDO_BASE_URL = envUrl("ANIMEINDO_BASE_URL", "https://anime-indo.lol");
+
 export const SOURCE_BASE_URLS: Record<string, string> = {
   otakudesu: OTAKUDESU_BASE_URL,
   samehadaku: SAMEHADAKU_BASE_URL,
   oploverz: OPLOVERZ_SITE_URL,
   kuramanime: KURAMANIME_BASE_URL,
   kuronime: KURONIME_BASE_URL,
+  animeindo: ANIMEINDO_BASE_URL,
 };
 
 /**
