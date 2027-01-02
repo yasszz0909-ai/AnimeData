@@ -1,0 +1,101 @@
+{
+  "dispatches": {
+    "source-repair.yml": "2027-01-02T18:21:05.564Z",
+    "collect-db.yml": "2027-01-02T20:26:00.633Z"
+  },
+  "healthyStreak": 0,
+  "openIssue": 5,
+  "lastIssueCommentAt": "2027-01-02T12:59:36.710Z",
+  "lastHealth": "warn",
+  "lastRunAt": "2027-01-02T20:25:56.094Z",
+  "lastPlayable": 2506,
+  "lastPlayableAt": "2027-01-02T20:25:56.094Z",
+  "history": [
+    {
+      "at": "2026-12-31T07:09:30.535Z",
+      "playable": 1990,
+      "queuedVerify": 65765,
+      "health": "warn"
+    },
+    {
+      "at": "2026-12-31T15:15:36.817Z",
+      "playable": 2048,
+      "queuedVerify": 68074,
+      "health": "warn"
+    },
+    {
+      "at": "2026-12-31T21:28:49.540Z",
+      "playable": 2094,
+      "queuedVerify": 74522,
+      "health": "warn"
+    },
+    {
+      "at": "2027-01-01T02:00:39.480Z",
+      "playable": 2116,
+      "queuedVerify": 75827,
+      "health": "crit"
+    },
+    {
+      "at": "2027-01-01T09:44:05.123Z",
+      "playable": 2204,
+      "queuedVerify": 78074,
+      "health": "crit"
+    },
+    {
+      "at": "2027-01-01T17:46:44.596Z",
+      "playable": 2439,
+      "queuedVerify": 74275,
+      "health": "crit"
+    },
+    {
+      "at": "2027-01-01T23:10:38.221Z",
+      "playable": 2439,
+      "queuedVerify": 74275,
+      "health": "crit"
+    },
+    {
+      "at": "2027-01-02T03:28:03.488Z",
+      "playable": 2420,
+      "queuedVerify": 73775,
+      "health": "warn"
+    },
+    {
+      "at": "2027-01-02T10:44:04.025Z",
+      "playable": 1509,
+      "queuedVerify": 76186,
+      "health": "warn"
+    },
+    {
+      "at": "2027-01-02T12:59:36.710Z",
+      "playable": 2415,
+      "queuedVerify": 73068,
+      "health": "crit"
+    },
+    {
+      "at": "2027-01-02T16:12:54.922Z",
+      "playable": 2465,
+      "queuedVerify": 84509,
+      "health": "warn"
+    },
+    {
+      "at": "2027-01-02T17:08:01.614Z",
+      "playable": 2511,
+      "queuedVerify": 85168,
+      "health": "warn"
+    },
+    {
+      "at": "2027-01-02T18:20:59.794Z",
+      "playable": 2511,
+      "queuedVerify": 85168,
+      "health": "warn"
+    },
+    {
+      "at": "2027-01-02T20:25:56.094Z",
+      "playable": 2506,
+      "queuedVerify": 83750,
+      "health": "warn"
+    }
+  ],
+  "lastGoodAt": "2027-01-02T20:25:36.000Z",
+  "lastWeeklyAt": "2027-01-02T20:26:01.149Z"
+}
