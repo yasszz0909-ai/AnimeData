@@ -54,7 +54,7 @@ jobs:
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
           test_proxy() {
             p="$1"
-            for target in https://v21.kuramanime.bet/ https://kuronime.sbs/ https://otakudesu.or.at/; do
+            for target in https://v20.kuramanime.ing/ https://kuronime.sbs/ https://otakudesu.or.at/; do
               code=$(curl -s -o /dev/null -w "%{http_code}" -m 6 -x "http://$p" -A "$UA" "$target" 2>/dev/null)
               if [ "$code" = "200" ]; then
                 echo "$p $code $target"
@@ -85,7 +85,7 @@ jobs:
           OTAKUDESU_BASE_URL: "https://otakudesu.or.at"
           SAMEHADAKU_BASE_URL: "https://samehadaku.li"
           OPLOVERZ_SITE_URL: "https://aku.oploverz.diy"
-          KURAMANIME_BASE_URL: "https://v21.kuramanime.bet"
+          KURAMANIME_BASE_URL: "https://v20.kuramanime.ing"
           KURONIME_BASE_URL: "https://kuronime.sbs"
         run: |
           set +e
