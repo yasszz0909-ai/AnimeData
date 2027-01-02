@@ -84,7 +84,7 @@ jobs:
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
           test_proxy() {
             p="$1"
-            for target in https://v21.kuramanime.bet/ https://kuronime.sbs/; do
+            for target in https://v20.kuramanime.ing/ https://kuronime.sbs/; do
               code=$(curl -s -o /dev/null -w "%{http_code}" -m 6 -x "http://$p" -A "$UA" "$target" 2>/dev/null)
               if [ "$code" = "200" ]; then
                 echo "$p $code $target"

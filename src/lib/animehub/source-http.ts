@@ -1,5 +1,5 @@
 import { canonicalSourceUrl, SOURCE_MIN_DELAY_MS } from "./config";
-import { proxyDispatcherFor, reportProxyResult, rotateProxy } from "./proxy";
+import { hasProxyPool, proxyDispatcherFor, reportProxyResult, rotateProxy } from "./proxy";
 
 export class SourceRequestError extends Error {
   status: number | null;
@@ -62,7 +62,9 @@ function mirrorHostFor(hostname: string): string {
  * mirror `translate.goog` (GET saja). Mengembalikan null bila tidak berlaku.
  */
 function mirrorFor(url: string): { url: string; hostname: string; mirrorHost: string } | null {
-  if (process.env.SOURCE_MIRROR === "0") return null;
+  // translate.goog sudah tidak melayani mirror (404 pada 2 Jan 2027), jadi
+  // nonaktif secara bawaan; percobaan ulang memakai rotasi proxy.
+  if (process.env.SOURCE_MIRROR !== "1") return null;
   try {
     const parsed = new URL(url);
     if (parsed.hostname.endsWith(".translate.goog")) return null;
@@ -161,7 +163,7 @@ export class SourceHttpClient {
     options: { maxAttempts?: number; timeoutMs?: number; allowEmpty?: boolean } = {},
     useSession = false
   ): Promise<string> {
-    const maxAttempts = options.maxAttempts ?? 3;
+    const maxAttempts = options.maxAttempts ?? (hasProxyPool() ? 4 : 3);
     let attempt = 0;
     let lastError: unknown;
     // Bila percobaan langsung ditolak 403, coba mirror lebih dulu daripada
