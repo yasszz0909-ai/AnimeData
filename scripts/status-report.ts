@@ -5,7 +5,7 @@
  *
  * Env: STATUS_OUT (default reports/animehub-status.json)
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 
@@ -217,6 +217,49 @@ async function main() {
 
   client.close();
 
+  // ETA menuju target playable: pakai riwayat sampel laporan sebelumnya.
+  const playableNow = num(publication.PLAYABLE ?? 0);
+  const doneInWindow = recentJobs
+    .filter((row) => String(row.status) === "DONE")
+    .reduce((sum, row) => sum + num(row.n), 0);
+  const throughputJobsPerHour = Number((doneInWindow / windowHours).toFixed(1));
+
+  let history: { at: string; playable: number }[] = [];
+  try {
+    const previous = JSON.parse(readFileSync(outPath, "utf8")) as {
+      history?: { at: string; playable: number }[];
+    };
+    if (Array.isArray(previous.history)) history = previous.history;
+  } catch {
+    // laporan pertama: riwayat masih kosong
+  }
+  history.push({ at: new Date().toISOString(), playable: playableNow });
+  history = history.slice(-72);
+
+  const target = Number(process.env.PLAYABLE_TARGET ?? 7000);
+  const firstSample = history[0];
+  const historyHours = firstSample
+    ? (Date.now() - Date.parse(firstSample.at)) / 3_600_000
+    : 0;
+  const playablePerHour =
+    historyHours > 0.05 && firstSample
+      ? (playableNow - firstSample.playable) / historyHours
+      : 0;
+  const remaining = Math.max(0, target - playableNow);
+  const eta = {
+    target,
+    playableNow,
+    remaining,
+    windowHours,
+    throughputJobsPerHour,
+    playablePerHour: Number(playablePerHour.toFixed(1)),
+    hoursToTarget:
+      playablePerHour > 0
+        ? Number((remaining / playablePerHour).toFixed(1))
+        : null,
+    samples: history.length,
+  };
+
   const report = {
     generatedAt: new Date().toISOString(),
     publication,
@@ -237,6 +280,8 @@ async function main() {
     windowHours,
     recentJobs,
     sourceHealth,
+    eta,
+    history,
   };
 
   mkdirSync(dirname(outPath), { recursive: true });

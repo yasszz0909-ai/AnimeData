@@ -50,6 +50,20 @@ jobs:
         with:
           database: data/animehub.sqlite
 
+      - name: Ambil laporan sebelumnya (riwayat ETA)
+        shell: bash
+        run: |
+          set +e
+          mkdir -p reports
+          curl -sSL -f -o reports/animehub-status.json \
+            "https://raw.githubusercontent.com/${{ github.repository }}/reports/status/animehub-status.json?t=$(date +%s)"
+          if [ -s reports/animehub-status.json ]; then
+            echo "riwayat lama: $(wc -c < reports/animehub-status.json) byte"
+          else
+            echo "belum ada laporan lama"
+            rm -f reports/animehub-status.json
+          fi
+
       - name: Buat laporan
         shell: bash
         env:
