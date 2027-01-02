@@ -27,6 +27,7 @@ const limit = Math.max(1, Number(process.env.GAP_LIMIT ?? 120));
 const doVerify = process.env.GAP_VERIFY !== "0";
 const doDetail = process.env.GAP_DETAIL !== "0";
 const dayKey = new Date().toISOString().slice(0, 10);
+const weekKey = isoWeekKey(new Date());
 const now = Date.now();
 
 const client = createAnimeHubTursoClient();
@@ -164,7 +165,7 @@ async function ongoingCandidates(limit: number): Promise<DetailCandidate[]> {
 }
 
 /** Pindai ulang halaman discovery terbaru (harian) agar judul baru masuk. */
-function discoveryRefreshes(): Array<{ sourceKey: string; section: string; page: number }> {
+function discoveryRefreshes(): Array<{ sourceKey: string; section: string; page: number; deep?: boolean }> {
   const allow = (process.env.WORKER_SOURCE_ALLOWLIST ?? process.env.WORKER_SOURCE_ROTATION ?? "")
     .split(/[,\s]+/)
     .map((value) => value.trim().toLowerCase())
@@ -173,12 +174,40 @@ function discoveryRefreshes(): Array<{ sourceKey: string; section: string; page:
     allow.length > 0
       ? allow
       : ["samehadaku", "oploverz", "otakudesu", "kuronime", "kuramanime"];
-  const out: Array<{ sourceKey: string; section: string; page: number }> = [];
+  const out: Array<{ sourceKey: string; section: string; page: number; deep?: boolean }> = [];
   for (const sourceKey of sources) {
     for (const page of [1, 2]) out.push({ sourceKey, section: "ongoing", page });
     out.push({ sourceKey, section: "completed", page: 1 });
   }
+
+  // Pindai ulang MENDALAM: sebagian sumber (Otakudesu) mengganti pola slug
+  // sehingga kunci lama (`...-sub-indo`) dialihkan ke beranda dan detail
+  // selamanya gagal. Menyusuri ulang daftar seri menghasilkan kunci/slug yang
+  // benar dan sekali lagi memicu job detail untuk judul tersebut.
+  const deepSources = (process.env.GAP_DEEP_SOURCES ?? "otakudesu")
+    .split(/[,\s]+/)
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const deepPages = Math.max(0, Number(process.env.GAP_DEEP_PAGES ?? 40));
+  for (const sourceKey of deepSources) {
+    if (!sources.includes(sourceKey) || deepPages === 0) continue;
+    for (const section of ["ongoing", "completed"]) {
+      for (let page = 1; page <= deepPages; page += 1) {
+        out.push({ sourceKey, section, page, deep: true });
+      }
+    }
+  }
   return out;
+}
+
+/** Kunci minggu ISO untuk dedupe pemindaian mendalam (sekali sepekan). */
+function isoWeekKey(date: Date): string {
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNumber = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNumber);
+  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((target.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
 async function enqueue(
@@ -223,6 +252,7 @@ console.log(
     detailCandidates: detailList.length,
     ongoingCandidates: ongoingList.length,
     discoverRefreshes: discoverList.length,
+    discoverDeep: discoverList.filter((item) => item.deep).length,
     detailGap: detailList.reduce((sum, item) => sum + item.failed, 0),
     sampleDetail: detailList.slice(0, 5).map((item) => ({ title: item.title, missing: item.failed })),
   }),
@@ -275,18 +305,25 @@ if (!apply) {
   }
 
   let discoverCreated = 0;
+  let deepCreated = 0;
   for (const item of discoverList) {
+    const dedupe = item.deep
+      ? `discover:deep:${item.sourceKey}:${item.section}:${item.page}:${weekKey}`
+      : `discover:daily:${item.sourceKey}:${item.section}:${item.page}:${dayKey}`;
     const created = await enqueue(
       item.sourceKey,
       "discover",
       { section: item.section, page: item.page },
-      `discover:daily:${item.sourceKey}:${item.section}:${item.page}:${dayKey}`,
+      dedupe,
     );
-    if (created) discoverCreated += 1;
+    if (created) {
+      discoverCreated += 1;
+      if (item.deep) deepCreated += 1;
+    }
   }
 
   console.log(
-    JSON.stringify({ verifyCreated, detailCreated, ongoingCreated, discoverCreated }),
+    JSON.stringify({ verifyCreated, detailCreated, ongoingCreated, discoverCreated, deepCreated }),
   );
 }
 
