@@ -220,7 +220,7 @@ jobs:
             echo "WORKER_MAX_ATTEMPTS=8"
             echo "SOURCE_MIN_DELAY_MS=400"
             echo "SOURCE_CONCURRENCY=3"
-            echo "WORKER_SOURCE_ALLOWLIST=samehadaku,oploverz,otakudesu,kuronime,kuramanime"
+            echo "WORKER_SOURCE_ALLOWLIST=samehadaku,otakudesu,kuronime,kuramanime"
           } >> "$GITHUB_ENV"
           if curl -fsSL -m 20 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/config/runtime.json?t=$(date +%s)" -o /tmp/runtime.json; then
             node -e '
