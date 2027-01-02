@@ -199,6 +199,17 @@ jobs:
           npx tsx scripts/normalize-season.ts
           echo "normalize season exit: $?"
 
+      - name: Gabungkan judul duplikat ke entri kanonik
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          MERGE_LIMIT: "120"
+        run: |
+          set +e
+          npx tsx scripts/merge-duplicates.ts --apply
+          echo "merge duplicates exit: $?"
+
       - name: Hitung ulang status publikasi
         shell: bash
         env:
