@@ -77,6 +77,16 @@ jobs:
           npx tsx scripts/normalize-genres.ts
           echo "normalize genres exit: $?"
 
+      - name: Normalisasi nama studio
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/normalize-studio.ts
+          echo "normalize studio exit: $?"
+
       - name: Isi metadata dari AniList
         timeout-minutes: 12
         continue-on-error: true
