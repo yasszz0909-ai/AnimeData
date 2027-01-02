@@ -567,7 +567,11 @@ async function main() {
               }
             }
           }
-          if (job.attempts >= MAX_ATTEMPTS) {
+          // Kegagalan struktural: halaman episode terbaca normal tetapi tidak
+          // memuat embed sama sekali. Mengulang 8 kali hanya membakar slot
+          // klaim, jadi langsung ditutup sebagai FAILED.
+          const structural = /Tidak ada embed .* di halaman episode/i.test(message);
+          if (structural || job.attempts >= MAX_ATTEMPTS) {
             await completeJob(job, "FAILED", message);
           } else {
             await completeJob(job, "QUEUED", message);
