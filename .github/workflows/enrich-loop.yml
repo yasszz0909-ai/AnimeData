@@ -101,6 +101,16 @@ jobs:
           npx tsx scripts/enrich-anilist.ts
           echo "enrich anilist exit: $?"
 
+      - name: Laporkan provenance metadata
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+        run: |
+          set +e
+          npx tsx scripts/provenance-report.ts
+          echo "provenance report exit: $?"
+
       - name: Isi metadata dari Jikan (MyAnimeList)
         timeout-minutes: 10
         continue-on-error: true

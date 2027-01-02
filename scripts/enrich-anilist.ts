@@ -362,6 +362,26 @@ for (let base = 0; base < rows.length; base += batchSize) {
         row.id,
       ],
     });
+
+    const provenanceFields: string[] = [];
+    if (!(row.poster_url ?? "").trim() && poster) provenanceFields.push("poster_url");
+    if (!(row.type ?? "").trim() && type) provenanceFields.push("type");
+    if (row.year === null && year !== null) provenanceFields.push("year");
+    if (!(row.synopsis ?? "").trim() && synopsis) provenanceFields.push("synopsis");
+    if (!(row.studio ?? "").trim() && studio) provenanceFields.push("studio");
+    if (!(row.season ?? "").trim() && season) provenanceFields.push("season");
+    if (row.first_aired_at === null && firstAired !== null) provenanceFields.push("first_aired_at");
+
+    for (const field of provenanceFields) {
+      await client.execute({
+        sql: `INSERT INTO metadata_provenance (anime_id, field, source, updated_at)
+              VALUES (?, ?, 'anilist', ?)
+              ON CONFLICT(anime_id, field) DO UPDATE SET
+                source = excluded.source,
+                updated_at = excluded.updated_at`,
+        args: [row.id, field, Date.now()],
+      });
+    }
   }
   changed += 1;
   if (!(row.poster_url ?? "").trim() && poster) filledPoster += 1;

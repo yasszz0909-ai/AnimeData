@@ -191,6 +191,15 @@ export const TURSO_SCHEMA_STATEMENTS: readonly string[] = [
     updated_at INTEGER NOT NULL
   )`,
   `INSERT OR IGNORE INTO catalog_version (id, version, updated_at) VALUES (1, 0, 0)`,
+  `CREATE TABLE IF NOT EXISTS metadata_provenance (
+    anime_id TEXT NOT NULL REFERENCES anime(id) ON DELETE CASCADE,
+    field TEXT NOT NULL,
+    source TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (anime_id, field)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_metadata_provenance_source
+    ON metadata_provenance(source, field)`,
   `CREATE VIRTUAL TABLE IF NOT EXISTS anime_fts USING fts5(
     anime_id UNINDEXED,
     title,
