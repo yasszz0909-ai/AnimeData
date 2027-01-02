@@ -186,7 +186,12 @@ export class SourceHttpClient {
         return await this.enqueue(async () => {
           await sleep(this.minDelayMs);
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
+          // Percobaan ulang tidak perlu menunggu 20 detik lagi: hampir semua
+          // kegagalan adalah host mati/terblokir yang tetap tidak menjawab.
+          // Memangkas timeout percobaan ke-2 dst. dari 20 → 10 detik memangkas
+          // waktu job gagal (dulu rata-rata 87 detik/job) hampir setengah.
+          const timeoutMs = options.timeoutMs ?? (attempt === 1 ? 20_000 : 10_000);
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
           try {
             const sessionCookie = useSession ? this.cookieHeader() : null;
             // Percobaan 1 selalu langsung: sumber yang tidak diblokir
