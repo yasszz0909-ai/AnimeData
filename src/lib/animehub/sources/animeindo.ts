@@ -32,7 +32,10 @@ function episodeNumberFromUrl(value: string): number | null {
   const match = value.match(/-episode-(\d+)/i);
   if (!match) return null;
   const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : null;
+  // Situs memuat halaman "episode-000" (prolog). Nomor < 1 membuat aturan
+  // publikasi menandai judul sebagai HIDDEN, jadi lewati saja.
+  if (!Number.isFinite(parsed) || parsed < 1) return null;
+  return parsed;
 }
 
 export class AnimeindoAdapter implements AnimeSourceAdapter {
