@@ -30,7 +30,7 @@ const LIMIT = Math.max(1, Number(process.env.SOURCE_REPAIR_LIMIT ?? 200));
 
 /** Base URL bawaan per sumber (sama dengan src/lib/animehub/config.ts). */
 const DEFAULT_BASE_URLS: Record<string, string> = {
-  kuramanime: "https://v21.kuramanime.bet",
+  kuramanime: "https://v20.kuramanime.ing",
   kuronime: "https://kuronime.sbs",
   otakudesu: "https://otakudesu.host",
   oploverz: "https://oploverz.xin",

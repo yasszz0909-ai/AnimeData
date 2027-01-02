@@ -1,0 +1,36 @@
+name: Probe Sumber
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Daftar URL dipisah spasi (opsional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Curl tiap sumber
+        shell: bash
+        env:
+          INPUT_URLS: ${{ inputs.urls }}
+        run: |
+          set -u
+          urls="$INPUT_URLS"
+          if [ -z "$urls" ]; then
+            urls="https://samehadaku.li/ https://aku.oploverz.diy/ https://otakudesu.or.at/ https://kuronime.sbs/ https://v20.kuramanime.ing/ https://v21.kuramanime.bet/ https://v20--kuramanime--ing.translate.goog/?_x_tr_sl=auto&_x_tr_tl=en&_x_tr_hl=en"
+          fi
+          for u in $urls; do
+            body=$(mktemp)
+            code=$(curl -sSL -o "$body" -w '%{http_code}' -m 25 --max-redirs 4 "$u" 2>/dev/null || echo "ERR")
+            size=$(wc -c < "$body")
+            title=$(grep -o -m1 -i '<title>[^<]*' "$body" | head -1 | sed 's/<title>//I')
+            echo "$code | ${size}B | $u | $title"
+            rm -f "$body"
+          done

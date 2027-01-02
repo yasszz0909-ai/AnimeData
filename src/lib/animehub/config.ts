@@ -43,7 +43,7 @@ export const SAMEHADAKU_BASE_URL = envUrl(
 export const KURONIME_BASE_URL = envUrl("KURONIME_BASE_URL", "https://kuronime.sbs");
 export const KURAMANIME_BASE_URL = envUrl(
   "KURAMANIME_BASE_URL",
-  "https://v21.kuramanime.bet",
+  "https://v20.kuramanime.ing",
 );
 
 export const SOURCE_BASE_URLS: Record<string, string> = {
