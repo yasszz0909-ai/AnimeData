@@ -15,7 +15,9 @@ on:
 
 concurrency:
   group: animehub-schedule-json
-  cancel-in-progress: true
+  # Jangan batalkan run yang sedang menelusuri ~900 judul: cron 6 jam sekali
+  # akan memotongnya di tengah jalan. Run baru cukup mengantre.
+  cancel-in-progress: false
 
 permissions:
   contents: write
