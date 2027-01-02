@@ -494,6 +494,21 @@ jobs:
             -d '{"ref":"main"}')
           echo "dispatch snapshot: HTTP $code"
 
+      # Cron GitHub sering tertunda berjam-jam (autopilot pernah hanya jalan
+      # tiap 7-12 jam). Panggil autopilot di setiap akhir siklus collect agar
+      # tuning & pemulihan otomatis berjalan minimal sekali per siklus.
+      - name: Picu autopilot setelah siklus collect
+        if: success() && steps.save.outputs.saved == 'true'
+        shell: bash
+        run: |
+          set +e
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/autopilot.yml/dispatches" \
+            -d '{"ref":"main"}')
+          echo "dispatch autopilot: HTTP $code"
+
       # Beri tahu pemilik repo bila worker gagal, tanpa membanjiri issue:
       # cukup satu issue terbuka sampai ditutup manual.
       - name: Laporkan worker gagal lewat issue
