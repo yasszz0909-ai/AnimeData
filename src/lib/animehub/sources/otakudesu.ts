@@ -295,14 +295,38 @@ export class OtakudesuAdapter implements AnimeSourceAdapter {
     const cleanSlug = slug
       .replace(/-subtitle-indonesia$/i, "")
       .replace(/-sub-indo$/i, "");
-    const sourceUrl = `${this.baseUrl}/series/${encodeURIComponent(cleanSlug)}/`;
-    const html = await this.client.requestText(sourceUrl);
-    const $ = cheerio.load(html);
+    // Tema baru memakai /series/<slug>/ tanpa akhiran lama, tetapi sebagian
+    // entri masih menyimpan slug tema lama. Coba varian yang paling mungkin
+    // sebelum menyerah supaya judul lama tidak hilang dari verifikasi.
+    const candidates = [
+      cleanSlug,
+      `${cleanSlug}-subtitle-indonesia`,
+      `${cleanSlug}-sub-indo`,
+    ];
+    let sourceUrl = `${this.baseUrl}/series/${encodeURIComponent(cleanSlug)}/`;
+    let html = "";
+    let $ = cheerio.load("");
+    for (const candidate of candidates) {
+      const url = `${this.baseUrl}/series/${encodeURIComponent(candidate)}/`;
+      try {
+        const body = await this.client.requestText(url);
+        const parsed = cheerio.load(body);
+        sourceUrl = url;
+        html = body;
+        $ = parsed;
+        if (parsed(".spe").length > 0 || parsed(".infozingle p").length > 0) break;
+      } catch {
+        continue;
+      }
+    }
 
     // Penjaga: bila URL salah, situs mengembalikan beranda (judul situs) dan
     // adapter lama menyimpannya sebagai anime berjudul "Otakudesu". Tolak.
     if ($(".spe").length === 0 && $(".infozingle p").length === 0) {
-      throw new SourceRequestError("Halaman detail Otakudesu tidak dikenali", sourceUrl);
+      throw new SourceRequestError(
+        `Halaman detail Otakudesu tidak dikenali (${sourceUrl})`,
+        sourceUrl
+      );
     }
 
     const infoTitle = extractInfo($, "Judul");
