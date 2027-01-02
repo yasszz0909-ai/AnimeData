@@ -111,11 +111,29 @@ jobs:
           set +e
           n=$(jq -r '.publication.PLAYABLE // 0' reports/animehub-status.json)
           echo "PLAYABLE=$n"
-          for m in 2000 5000; do
+          for m in 2000 3000 4000 5000 6000 7000; do
             if [ "$n" -ge "$m" ]; then
               title="Milestone: $m judul PLAYABLE"
               if ! gh issue list --state all --limit 100 --json title --jq '.[].title' | grep -qx "$title"; then
                 gh issue create --title "$title" --body "Katalog AnimeHub mencapai $n judul PLAYABLE pada $(date -u +%Y-%m-%dT%H:%M:%SZ)."
               fi
+            fi
+          done
+
+      - name: Peringatan sumber tidak sehat (issue otomatis)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          jq -r '.sourceHealth[]
+                   | select((.done + .failed) >= 20 and (.done / (.done + .failed)) < 0.2)
+                   | "\(.source_key) \(.done) \(.failed)"' \
+            reports/animehub-status.json | while read -r src done failed; do
+            [ -z "$src" ] && continue
+            title="Peringatan: sumber $src gagal >80%"
+            if ! gh issue list --state open --limit 100 --json title --jq '.[].title' | grep -qx "$title"; then
+              gh issue create --title "$title" \
+                --body "Sumber **$src**: $done sukses / $failed gagal dalam 3 jam terakhir (laporan $(date -u +%Y-%m-%dT%H:%M:%SZ)). Cek karantina / domain mirror."
             fi
           done
