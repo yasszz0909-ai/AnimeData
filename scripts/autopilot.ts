@@ -38,7 +38,7 @@ interface Decision {
     workflow?: string;
     reason: string;
     ok: boolean;
-    skipped?: "cooldown" | "running" | "error" | "dry";
+    skipped?: "cooldown" | "running" | "error" | "dry" | "circuit-open";
   }[];
   issue?: { number: number; action: "opened" | "closed" | "none" };
   tuning?: Tuning;
@@ -371,6 +371,33 @@ async function main() {
   }
 
   // --- Tindakan -------------------------------------------------------------
+
+  // Circuit breaker: bila 3 run terakhir sebuah workflow gagal/batal dalam
+  // 45 menit, jangan dispatch lagi (mencegah loop seperti 2 Jan 2027).
+  const streakCache = new Map<string, number>();
+  async function failureStreak(workflow: string): Promise<number> {
+    const cached = streakCache.get(workflow);
+    if (cached !== undefined) return cached;
+    let streak = 0;
+    const res = await api(
+      `/repos/${REPO}/actions/workflows/${encodeURIComponent(workflow)}/runs?per_page=5`,
+    );
+    if (res && res.ok) {
+      const data = (await res.json()) as {
+        workflow_runs?: { conclusion: string | null; created_at: string }[];
+      };
+      const now = Date.now();
+      for (const run of data.workflow_runs ?? []) {
+        if (run.conclusion === null) continue;
+        if (now - Date.parse(run.created_at) > 45 * 60000) break;
+        if (run.conclusion !== "success") streak += 1;
+        else break;
+      }
+    }
+    streakCache.set(workflow, streak);
+    return streak;
+  }
+
   async function trigger(workflow: string, reason: string, allowWhileRunning = false) {
     if (inFlight && !allowWhileRunning) {
       decisions.actions.push({ workflow, reason, ok: false, skipped: "running" });
@@ -380,6 +407,11 @@ async function main() {
     const cd = COOLDOWN[workflow] ?? 60;
     if (last && Date.now() - Date.parse(last) < cd * 60000) {
       decisions.actions.push({ workflow, reason, ok: false, skipped: "cooldown" });
+      return;
+    }
+    if ((await failureStreak(workflow)) >= 3) {
+      reasons.push(`${workflow} gagal 3× berturut-turut dalam 45 menit (circuit open)`);
+      decisions.actions.push({ workflow, reason, ok: false, skipped: "circuit-open" });
       return;
     }
     if (DRY_RUN) {
