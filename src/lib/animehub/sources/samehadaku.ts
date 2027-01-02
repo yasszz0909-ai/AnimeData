@@ -1,4 +1,4 @@
-﻿import * as cheerio from "cheerio";
+import * as cheerio from "cheerio";
 
 import { SAMEHADAKU_BASE_URL, STREAM_URL_TTL_MS } from "../config";
 import type {
@@ -215,12 +215,53 @@ export class SamehadakuAdapter implements AnimeSourceAdapter {
     };
   }
 
+  /** Samehadaku punya dua bentuk URL episode: `slug-12/` dan
+   * `slug-episode-12-subtitle-indonesia/`. URL lama di database bisa memakai
+   * bentuk yang sudah 404, jadi coba bentuk lainnya sebelum menyerah. */
+  private alternateEpisodeUrls(episodeUrl: string): string[] {
+    const candidates: string[] = [];
+    try {
+      const url = new URL(episodeUrl);
+      const name = url.pathname.replace(/^\/+|\/+$/g, "");
+      const shortForm = name.match(/^(.+)-(\d+)$/);
+      if (shortForm) {
+        candidates.push(`${url.origin}/${shortForm[1]}-episode-${shortForm[2]}-subtitle-indonesia/`);
+      }
+      const longForm = name.match(/^(.+)-episode-(\d+)-subtitle-indonesia$/);
+      if (longForm) {
+        candidates.push(`${url.origin}/${longForm[1]}-episode-${longForm[2]}/`);
+        candidates.push(`${url.origin}/${longForm[1]}-${longForm[2]}/`);
+      }
+    } catch {
+      return candidates;
+    }
+    return candidates;
+  }
+
   async resolveEpisodeStream(
     episodeUrl: string,
     onProgress?: (stage: string) => void
   ): Promise<SourceEpisodeResolution> {
     onProgress?.("membaca halaman episode Samehadaku");
-    const html = await this.client.requestText(episodeUrl);
+    let html: string;
+    try {
+      html = await this.client.requestText(episodeUrl);
+    } catch (error) {
+      if (!(error instanceof SourceRequestError) || error.status !== 404) throw error;
+      const candidates = this.alternateEpisodeUrls(episodeUrl);
+      let recovered: string | null = null;
+      for (const candidate of candidates) {
+        try {
+          onProgress?.(`URL episode 404, mencoba ${candidate}`);
+          recovered = await this.client.requestText(candidate);
+          break;
+        } catch {
+          // Coba bentuk URL berikutnya.
+        }
+      }
+      if (recovered === null) throw error;
+      html = recovered;
+    }
     const $ = cheerio.load(html);
     const embeds: Array<{ embedUrl: string; server: string }> = [];
     const seen = new Set<string>();
