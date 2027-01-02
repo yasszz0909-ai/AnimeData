@@ -4,8 +4,12 @@ name: AnimeHub Collect (database di GitHub)
 # db-backup, dipakai worker di runner GitHub, lalu disimpan kembali.
 on:
   schedule:
+    # Satu jadwal per jam saja. Dulu "25" dan "55": karena satu run memakan
+    # sampai 72 menit di grup concurrency yang sama, run cron berikutnya hanya
+    # menunggu lalu dibatalkan oleh cron sesudahnya. Rantai collect -> enrich
+    # -> collect sudah menjaga alur tetap jalan, jadi jadwal kedua itu hanya
+    # membuang antrean.
     - cron: "25 * * * *"
-    - cron: "55 * * * *"
   workflow_dispatch:
     inputs:
       reset_source:
