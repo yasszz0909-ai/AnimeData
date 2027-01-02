@@ -10,9 +10,10 @@
     "sourceBaseUrls":  {
                            "samehadaku":  "https://samehadaku.li",
                            "oploverz":  "https://oploverz.xin",
-                           "otakudesu":  "https://otakudesu.or.at",
+                           "otakudesu":  "https://otakudesu.fit",
                            "kuramanime":  "https://v20.kuramanime.ing",
-                           "kuronime":  "https://kuronime.sbs"
+                           "kuronime":  "https://kuronime.sbs",
+                           "animeindo":  "https://anime-indo.lol"
                        },
     "breakerThreshold":  8,
     "breakerCooldownMs":  600000
