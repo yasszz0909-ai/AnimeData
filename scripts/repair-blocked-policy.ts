@@ -16,14 +16,21 @@ import { createAnimeHubTursoClient } from "../src/lib/animehub/turso/client";
 const apply = process.argv.includes("--apply");
 const client = createAnimeHubTursoClient();
 const now = Date.now();
+// Hanya blokir yang terjadi SEBELUM perbaikan genre Otakudesu (2 Jan 2027
+// 04:00Z). Sesudah itu, penilaian ulang memakai genre yang benar; judul yang
+// memang dewasa akan tetap diblokir dengan content_policy_at yang baru
+// sehingga tidak diantrekan berulang kali.
+const POLICY_FIX_AT = Date.UTC(2027, 0, 2, 4, 0, 0);
 
 const blocked = await client.execute({
   sql: `SELECT a.id, a.title, a.genres, s.source_key, s.source_anime_key
           FROM anime a
           JOIN anime_sources s ON s.anime_id = a.id
          WHERE a.content_policy = 'blocked'
-           AND s.source_key IN ('otakudesu', 'samehadaku', 'oploverz', 'kuronime', 'kuramanime')`,
-  args: [],
+           AND a.content_policy_at IS NOT NULL
+           AND a.content_policy_at < ?
+           AND s.source_key = 'otakudesu'`,
+  args: [POLICY_FIX_AT],
 });
 
 console.log(
