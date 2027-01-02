@@ -1,10 +1,10 @@
 {
-  "concurrency": 13,
+  "concurrency": 9,
   "maxJobs": 6000,
   "maxRuntimeMs": 4200000,
   "leaseMs": 900000,
   "maxAttempts": 8,
-  "sourceMinDelayMs": 960,
+  "sourceMinDelayMs": 1344,
   "sourceConcurrency": 1,
   "sourceAllowlist": "samehadaku,otakudesu,oploverz,kuronime,animeindo",
   "sourceBaseUrls": {
