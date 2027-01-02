@@ -48,9 +48,7 @@ const limit = Math.max(1, Number(limitArg?.slice("--limit=".length) ?? process.e
 const delayMs = Math.max(0, Number(process.env.ANILIST_DELAY_MS ?? 900));
 const dryRun = process.argv.includes("--dry-run");
 
-const QUERY = `query ($search: String) {
-  Page(perPage: 5) {
-    media(search: $search, type: ANIME) {
+const MEDIA_FIELDS = `
       id
       title { romaji english native }
       synonyms
@@ -61,9 +59,32 @@ const QUERY = `query ($search: String) {
       description(asHtml: false)
       season
       studios { nodes { name } }
+`;
+
+const QUERY = `query ($search: String) {
+  Page(perPage: 5) {
+    media(search: $search, type: ANIME) {
+${MEDIA_FIELDS}
     }
   }
 }`;
+
+// Beberapa judul dalam satu permintaan memakai alias GraphQL:
+// b0: Page(search: $s0), b1: Page(search: $s1), ...
+const batchQueries = new Map<number, string>();
+function batchQuery(size: number): string {
+  const cached = batchQueries.get(size);
+  if (cached) return cached;
+  const vars = Array.from({ length: size }, (_, index) => `$s${index}: String`).join(", ");
+  const blocks = Array.from(
+    { length: size },
+    (_, index) =>
+      `  b${index}: Page(perPage: 5) { media(search: $s${index}, type: ANIME) {${MEDIA_FIELDS} } }`,
+  ).join("\n");
+  const query = `query (${vars}) {\n${blocks}\n}`;
+  batchQueries.set(size, query);
+  return query;
+}
 
 const NOISE = new Set([
   "sub",
@@ -164,12 +185,15 @@ function mapFormat(format: string | null | undefined): string {
   }
 }
 
-async function fetchMedia(search: string): Promise<Media[]> {
+async function postAnilist(
+  query: string,
+  variables: Record<string, string>,
+): Promise<Record<string, { media?: Media[] } | undefined>> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await fetch("https://graphql.anilist.co", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ query: QUERY, variables: { search } }),
+      body: JSON.stringify({ query, variables }),
     });
     if (response.status === 429) {
       const wait = Number(response.headers.get("retry-after") ?? 30) * 1000;
@@ -178,13 +202,29 @@ async function fetchMedia(search: string): Promise<Media[]> {
     }
     if (!response.ok) throw new Error(`AniList HTTP ${response.status}`);
     const json = (await response.json()) as {
-      data?: { Page?: { media?: Media[] } };
+      data?: Record<string, unknown>;
       errors?: { message?: string }[];
     };
     if (json.errors?.length) throw new Error(json.errors[0]?.message ?? "AniList error");
-    return json.data?.Page?.media ?? [];
+    return (json.data ?? {}) as Record<string, { media?: Media[] } | undefined>;
   }
-  return [];
+  return {};
+}
+
+async function fetchMedia(search: string): Promise<Media[]> {
+  const data = await postAnilist(QUERY, { search });
+  return data.Page?.media ?? [];
+}
+
+/** Satu permintaan HTTP untuk beberapa judul sekaligus. */
+async function fetchBatch(searches: string[]): Promise<Media[][]> {
+  if (!searches.length) return [];
+  const variables: Record<string, string> = {};
+  searches.forEach((search, index) => {
+    variables[`s${index}`] = search;
+  });
+  const data = await postAnilist(batchQuery(searches.length), variables);
+  return searches.map((_, index) => data[`b${index}`]?.media ?? []);
 }
 
 const client = createAnimeHubTursoClient();
@@ -245,27 +285,38 @@ let filledStudio = 0;
 let filledSeason = 0;
 let filledFirstAired = 0;
 
-for (const row of rows) {
-  const titles = [row.title, row.title_alt].filter((name): name is string => Boolean(name));
-  let media: Media[] = [];
-  let picked: Media | null = null;
+const batchSize = Math.max(1, Math.min(10, Number(process.env.ANILIST_BATCH ?? 6)));
+let batchCount = 0;
+
+for (let base = 0; base < rows.length; base += batchSize) {
+  const chunk = rows.slice(base, base + batchSize);
+  let batchResults: Media[][] = [];
   try {
-    media = await fetchMedia(row.title);
-    picked = pickMedia(titles, media);
-    const cleaned = clean(row.title);
-    if (!picked && cleaned && cleaned !== norm(row.title)) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-      media = await fetchMedia(cleaned);
-      picked = pickMedia(titles, media);
-    }
+    batchResults = await fetchBatch(chunk.map((row) => row.title));
+    batchCount += 1;
   } catch (error) {
-    console.error(`gagal cari "${row.title}": ${(error as Error).message}`);
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    continue;
+    console.error(`gagal batch ${base}: ${(error as Error).message}`);
+    batchResults = chunk.map(() => []);
   }
   await new Promise((resolve) => setTimeout(resolve, delayMs));
-  if (!picked) continue;
-  matched += 1;
+
+  for (let index = 0; index < chunk.length; index += 1) {
+    const row = chunk[index];
+    const titles = [row.title, row.title_alt].filter((name): name is string => Boolean(name));
+    let picked: Media | null = null;
+    try {
+      picked = pickMedia(titles, batchResults[index] ?? []);
+      const cleaned = clean(row.title);
+      if (!picked && cleaned && cleaned !== norm(row.title)) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        picked = pickMedia(titles, await fetchMedia(cleaned));
+      }
+    } catch (error) {
+      console.error(`gagal cari "${row.title}": ${(error as Error).message}`);
+      continue;
+    }
+    if (!picked) continue;
+    matched += 1;
 
   const poster = (row.poster_url ?? "").trim() || picked.coverImage?.large || "";
   const type = (row.type ?? "").trim() || mapFormat(picked.format);
@@ -320,11 +371,14 @@ for (const row of rows) {
   if (!(row.studio ?? "").trim() && studio) filledStudio += 1;
   if (!(row.season ?? "").trim() && season) filledSeason += 1;
   if (row.first_aired_at === null && firstAired !== null) filledFirstAired += 1;
+  }
 }
 
 console.log(
   JSON.stringify({
     dryRun,
+    batchSize,
+    batchCount,
     matched,
     changed,
     filledPoster,

@@ -84,7 +84,7 @@ jobs:
         env:
           ANIMEHUB_DATABASE: turso
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
-          ANILIST_LIMIT: "300"
+          ANILIST_LIMIT: "900"
           ANILIST_DELAY_MS: "900"
         run: |
           set +e

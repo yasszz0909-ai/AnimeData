@@ -4,8 +4,9 @@ name: AnimeHub Enrich Metadata
 # Berbagi grup concurrency dengan kolektor supaya tidak menulis DB bersamaan.
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "30 21 * * *"
+  # Jadwal dihapus: seluruh isi workflow ini sudah tercakup enrich-loop.yml
+  # (dataset offline + AniList + Jikan + Kitsu + Shikimori). Dua penulis
+  # terjadwal pada grup concurrency yang sama hanya saling membatalkan.
 
 concurrency:
   group: animehub-collect-github-db
