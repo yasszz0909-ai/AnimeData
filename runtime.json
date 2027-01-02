@@ -1,12 +1,12 @@
 {
   "concurrency": 40,
   "maxJobs": 6000,
-  "maxRuntimeMs": 5100000,
+  "maxRuntimeMs": 4200000,
   "leaseMs": 900000,
   "maxAttempts": 8,
   "sourceMinDelayMs": 250,
   "sourceConcurrency": 4,
-  "sourceAllowlist": "samehadaku,oploverz,otakudesu,kuronime,kuramanime",
+  "sourceAllowlist": "samehadaku,oploverz,otakudesu,kuronime",
   "sourceBaseUrls": {
     "samehadaku": "https://samehadaku.li",
     "oploverz": "https://aku.oploverz.diy",
