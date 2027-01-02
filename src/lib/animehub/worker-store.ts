@@ -31,6 +31,7 @@ export interface WorkerStore {
     olderThanMs?: number;
     sourceKeys?: string[];
     types?: ("discover" | "detail" | "verify")[];
+    maxRequeues?: number;
   }): Promise<{ requeued: number }>;
   upsertDiscoveryBatch(args: {
     sourceKey: string;

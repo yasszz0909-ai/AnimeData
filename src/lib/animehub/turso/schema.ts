@@ -241,6 +241,11 @@ const TURSO_COLUMN_MIGRATIONS: readonly {
   { table: "anime", column: "trailer_url", definition: "TEXT" },
   { table: "anime", column: "studio", definition: "TEXT" },
   { table: "anime", column: "season", definition: "TEXT" },
+  {
+    table: "jobs",
+    column: "requeue_count",
+    definition: "INTEGER NOT NULL DEFAULT 0",
+  },
 ];
 
 const POST_MIGRATION_STATEMENTS: readonly string[] = [

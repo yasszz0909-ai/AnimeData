@@ -636,12 +636,15 @@ export async function requeueFailedVerifications(
     olderThanMs?: number;
     sourceKeys?: string[];
     types?: JobType[];
+    /** Berapa kali job boleh diantrekan ulang sebelum dikarantina permanen. */
+    maxRequeues?: number;
   },
 ): Promise<{ requeued: number }> {
   assertCollectorToken(args.token);
 
   const now = Date.now();
   const cutoff = now - Math.max(args.olderThanMs ?? 0, 0);
+  const maxRequeues = Math.max(0, args.maxRequeues ?? 3);
 
   if (args.sourceKeys && args.sourceKeys.length === 0) {
     return { requeued: 0 };
@@ -653,15 +656,24 @@ export async function requeueFailedVerifications(
     : null;
   const placeholders = allowed ? [...allowed].map(() => "?").join(",") : "";
   const typePlaceholders = types.map(() => "?").join(",");
+  // Job yang sudah diantrekan ulang sebanyak batasnya tidak pernah kembali
+  // ke antrean: kandidat dead-letter (mis. sumber yang memblokir permanen).
   const result = await executor.execute({
     sql: `UPDATE jobs
-          SET status = 'QUEUED', attempts = 0, next_run_at = ?, updated_at = ?
-          WHERE status = 'FAILED' AND type IN (${typePlaceholders}) AND updated_at <= ?
+          SET status = 'QUEUED',
+              attempts = 0,
+              requeue_count = COALESCE(requeue_count, 0) + 1,
+              next_run_at = ?,
+              updated_at = ?
+          WHERE status = 'FAILED' AND type IN (${typePlaceholders})
+            AND COALESCE(requeue_count, 0) < ?
+            AND updated_at <= ?
           ${allowed ? `AND LOWER(source_key) IN (${placeholders})` : ""}`,
     args: [
       now,
       now,
       ...types,
+      maxRequeues,
       cutoff,
       ...(allowed ? [...allowed] : []),
     ],

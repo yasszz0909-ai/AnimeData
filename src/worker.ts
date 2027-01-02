@@ -157,9 +157,14 @@ async function seedInitialJobs() {
   // temporarily unavailable. Requeue only after a cooldown, and only for
   // sources that this worker is allowed to access.
   const allowedSources = SUPPORTED_SOURCE_KEYS.filter(isSourceAllowed);
+  // Job yang sudah beberapa kali diantrekan ulang dan tetap gagal berhenti
+  // dicoba selamanya (dead-letter) supaya antrean tidak berputar di sumber
+  // yang memblokir permanen.
+  const maxRequeues = Math.max(0, Number(process.env.WORKER_MAX_REQUEUES ?? 3));
   const requeued = await store.requeueFailedVerifications({
     olderThanMs: 6 * 60 * 60 * 1000,
     sourceKeys: allowedSources,
+    maxRequeues,
   });
   if (requeued?.requeued) {
     console.log(`Requeue ${requeued.requeued} verifikasi yang sebelumnya gagal`);
@@ -170,6 +175,7 @@ async function seedInitialJobs() {
     olderThanMs: 24 * 60 * 60 * 1000,
     sourceKeys: allowedSources,
     types: ["detail", "discover"],
+    maxRequeues,
   });
   if (requeuedCatalog?.requeued) {
     console.log(
