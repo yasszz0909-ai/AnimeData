@@ -444,7 +444,12 @@ async function main() {
     const slotWorkerId = `${workerId}-${slot}`;
     // Sebar awal tiap slot supaya 24 klaim tidak bertabrakan di saat yang sama.
     if (slot > 0) await new Promise((resolve) => setTimeout(resolve, slot * 120));
-    const useRotation = SOURCE_ALLOWLIST.size === 0 && SOURCE_ROTATION.length > 1;
+    // Rotasi sumber selalu dipakai bila ada lebih dari satu sumber aktif.
+    // Tanpa ini satu sumber dengan next_run_at paling lama (mis. otakudesu
+    // detail) memborong seluruh slot detail, sehingga animeindo — yang
+    // antrean detailnya terbesar — tidak pernah maju.
+    const useRotation =
+      SOURCE_ALLOWLIST.size > 1 || SOURCE_ROTATION.length > 1;
     // Detail dan verify dirotasi bergantian. Tanpa ini antrean detail yang
     // menumpuk (next_run_at paling lama) selalu menang klaim dan job verify
     // tidak pernah terpanggil, sehingga judul tidak pernah jadi PLAYABLE.
