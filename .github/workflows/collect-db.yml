@@ -291,7 +291,8 @@ jobs:
           MAX_DISCOVERY_PAGE: "1000"
           OTAKUDESU_BASE_URL: "https://otakudesu.or.at"
           SAMEHADAKU_BASE_URL: "https://samehadaku.li"
-          OPLOVERZ_SITE_URL: "https://aku.oploverz.diy"
+          OPLOVERZ_SITE_URL: "https://oploverz.xin"
+          SOURCE_MIRROR: "1"
         run: |
           set +e
           npx tsx src/worker.ts
