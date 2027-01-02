@@ -6,12 +6,12 @@
   "maxAttempts": 8,
   "sourceMinDelayMs": 250,
   "sourceConcurrency": 4,
-  "sourceAllowlist": "samehadaku,oploverz,otakudesu,kuronime",
+  "sourceAllowlist": "samehadaku,oploverz,otakudesu,kuronime,kuramanime",
   "sourceBaseUrls": {
     "samehadaku": "https://samehadaku.li",
     "oploverz": "https://aku.oploverz.diy",
     "otakudesu": "https://otakudesu.or.at",
-    "kuramanime": "https://v21.kuramanime.bet",
+    "kuramanime": "https://v20.kuramanime.ing",
     "kuronime": "https://kuronime.sbs"
   },
   "breakerThreshold": 8,
