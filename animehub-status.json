@@ -1,0 +1,1318 @@
+{
+  "generatedAt": "2027-01-02T21:15:56.723Z",
+  "publication": {
+    "COMING_SOON": 79,
+    "HIDDEN": 8003,
+    "PLAYABLE": 2548
+  },
+  "perSource": [
+    {
+      "source_key": "animeindo",
+      "anime_sources": 4645,
+      "detailed": 4367,
+      "playable": 1202,
+      "hidden": 3443,
+      "no_episodes": 1432
+    },
+    {
+      "source_key": "kuramanime",
+      "anime_sources": 5045,
+      "detailed": 4944,
+      "playable": 1779,
+      "hidden": 3266,
+      "no_episodes": 351
+    },
+    {
+      "source_key": "kuronime",
+      "anime_sources": 2529,
+      "detailed": 2451,
+      "playable": 965,
+      "hidden": 1564,
+      "no_episodes": 242
+    },
+    {
+      "source_key": "oploverz",
+      "anime_sources": 1035,
+      "detailed": 1014,
+      "playable": 850,
+      "hidden": 185,
+      "no_episodes": 20
+    },
+    {
+      "source_key": "otakudesu",
+      "anime_sources": 2408,
+      "detailed": 1560,
+      "playable": 695,
+      "hidden": 1713,
+      "no_episodes": 1077
+    },
+    {
+      "source_key": "samehadaku",
+      "anime_sources": 723,
+      "detailed": 720,
+      "playable": 644,
+      "hidden": 79,
+      "no_episodes": 12
+    }
+  ],
+  "jobs": [
+    {
+      "source_key": "animeindo",
+      "type": "detail",
+      "status": "DONE",
+      "n": 3096
+    },
+    {
+      "source_key": "animeindo",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1940
+    },
+    {
+      "source_key": "animeindo",
+      "type": "discover",
+      "status": "DONE",
+      "n": 3
+    },
+    {
+      "source_key": "animeindo",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 11
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "DONE",
+      "n": 1913
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 230
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 24619
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "DONE",
+      "n": 8722
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "FAILED",
+      "n": 357
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1578
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "discover",
+      "status": "DONE",
+      "n": 66
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 41
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "DONE",
+      "n": 11532
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 1075
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 31040
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "DONE",
+      "n": 2107
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "FAILED",
+      "n": 24
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 615
+    },
+    {
+      "source_key": "kuronime",
+      "type": "discover",
+      "status": "DONE",
+      "n": 93
+    },
+    {
+      "source_key": "kuronime",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 26
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "DONE",
+      "n": 2834
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 268
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 19597
+    },
+    {
+      "source_key": "oploverz",
+      "type": "detail",
+      "status": "DONE",
+      "n": 3056
+    },
+    {
+      "source_key": "oploverz",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 134
+    },
+    {
+      "source_key": "oploverz",
+      "type": "discover",
+      "status": "DONE",
+      "n": 143
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "DONE",
+      "n": 23036
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 204
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 138
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "detail",
+      "status": "DONE",
+      "n": 1804
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "detail",
+      "status": "FAILED",
+      "n": 157
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1009
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "discover",
+      "status": "DONE",
+      "n": 616
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 7
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "DONE",
+      "n": 5037
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 1
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 8324
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "detail",
+      "status": "DONE",
+      "n": 1330
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "detail",
+      "status": "FAILED",
+      "n": 3
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 110
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "discover",
+      "status": "DONE",
+      "n": 148
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "discover",
+      "status": "FAILED",
+      "n": 2
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 17
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "DONE",
+      "n": 8039
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 144
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 45
+    }
+  ],
+  "jobErrors": [
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Server player Kuronime belum tersedia",
+      "n": 2147
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403)",
+      "n": 1859
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "fetch failed",
+      "n": 1826
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403)",
+      "n": 1615
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "FAILED",
+      "err": "Sumber kuramanime dinonaktifkan sementara",
+      "n": 1075
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (400)",
+      "n": 1064
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (400) [kuramanime@v21-kuramanime-bet.translate.goog]",
+      "n": 669
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Server player tidak dapat dihubungi; status episode dipertahankan",
+      "n": 645
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403)",
+      "n": 364
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "FAILED",
+      "err": "Sumber kuramanime dinonaktifkan sementara",
+      "n": 357
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429)",
+      "n": 313
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429) [otakudesu@otakudesu-fit.translate.goog]",
+      "n": 294
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "FAILED",
+      "err": "Server player Kuronime belum tersedia",
+      "n": 261
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403) [kuronime@kuronime-sbs.translate.goog]",
+      "n": 255
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (400) [kuramanime@v21-kuramanime-bet.translate.goog]",
+      "n": 247
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Sumber kuramanime dinonaktifkan sementara",
+      "n": 239
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429) [otakudesu]",
+      "n": 226
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "FAILED",
+      "err": "Tidak ada embed Animeindo di halaman episode",
+      "n": 224
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403)",
+      "n": 223
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (400) [otakudesu@otakudesu.or.at]",
+      "n": 220
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "FAILED",
+      "err": "Permintaan sumber gagal (404) [oploverz@oploverz.xin]",
+      "n": 165
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "fetch failed",
+      "n": 164
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "This operation was aborted",
+      "n": 133
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "FAILED",
+      "err": "Permintaan sumber gagal (404) [samehadaku@samehadaku.li]",
+      "n": 129
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (404) [oploverz@oploverz.xin]",
+      "n": 113
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429)",
+      "n": 112
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Byte awal bukan video yang dikenal",
+      "n": 99
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Tidak ada embed Animeindo di halaman episode",
+      "n": 99
+    },
+    {
+      "source_key": "animeindo",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "fetch failed",
+      "n": 91
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "This operation was aborted",
+      "n": 88
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "fetch failed",
+      "n": 78
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429)",
+      "n": 72
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429) [kuronime@kuronime-sbs.translate.goog]",
+      "n": 68
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429) [kuramanime]",
+      "n": 67
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Media menjawab dengan status 403",
+      "n": 66
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (429)",
+      "n": 65
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403) [kuronime@kuronime-sbs.translate.goog]",
+      "n": 62
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "err": "Kuramanime streamwish: fetch failed",
+      "n": 44
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "This operation was aborted",
+      "n": 43
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "err": "Permintaan sumber gagal (403)",
+      "n": 39
+    }
+  ],
+  "jobAges": [
+    {
+      "source_key": "animeindo",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1940,
+      "oldest": 1798880884423,
+      "newest": 1798921507334
+    },
+    {
+      "source_key": "animeindo",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 11,
+      "oldest": 1798887336072,
+      "newest": 1798917190262
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 24619,
+      "oldest": 1798880919720,
+      "newest": 1798921371941
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1578,
+      "oldest": 1798454992703,
+      "newest": 1798921507334
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 41,
+      "oldest": 1798801299302,
+      "newest": 1798874650340
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 31040,
+      "oldest": 1798550514286,
+      "newest": 1798921506713
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 615,
+      "oldest": 1798454843499,
+      "newest": 1798921507334
+    },
+    {
+      "source_key": "kuronime",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 26,
+      "oldest": 1798874650340,
+      "newest": 1798920299013
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 19597,
+      "oldest": 1798611670896,
+      "newest": 1798921495058
+    },
+    {
+      "source_key": "oploverz",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 134,
+      "oldest": 1798613539870,
+      "newest": 1798921507334
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 138,
+      "oldest": 1798897739175,
+      "newest": 1798921383249
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1009,
+      "oldest": 1798613548461,
+      "newest": 1798921507334
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 7,
+      "oldest": 1798901815821,
+      "newest": 1798917190189
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 8324,
+      "oldest": 1798613285659,
+      "newest": 1798921198405
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 110,
+      "oldest": 1798661182061,
+      "newest": 1798921507334
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 17,
+      "oldest": 1798909720145,
+      "newest": 1798920128555
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 45,
+      "oldest": 1798918801475,
+      "newest": 1798921396466
+    }
+  ],
+  "queuePriority": {
+    "near_complete": 457,
+    "no_verified": 81727,
+    "total": 83763
+  },
+  "deadLetter": [],
+  "episodesBySource": [
+    {
+      "source_key": "animeindo",
+      "status": "PENDING",
+      "n": 28124
+    },
+    {
+      "source_key": "animeindo",
+      "status": "VERIFIED",
+      "n": 8003
+    },
+    {
+      "source_key": "kuramanime",
+      "status": "PENDING",
+      "n": 39480
+    },
+    {
+      "source_key": "kuramanime",
+      "status": "VERIFIED",
+      "n": 7275
+    },
+    {
+      "source_key": "kuronime",
+      "status": "PENDING",
+      "n": 23189
+    },
+    {
+      "source_key": "kuronime",
+      "status": "VERIFIED",
+      "n": 5029
+    },
+    {
+      "source_key": "oploverz",
+      "status": "PENDING",
+      "n": 1630
+    },
+    {
+      "source_key": "oploverz",
+      "status": "VERIFIED",
+      "n": 18357
+    },
+    {
+      "source_key": "otakudesu",
+      "status": "PENDING",
+      "n": 9647
+    },
+    {
+      "source_key": "otakudesu",
+      "status": "VERIFIED",
+      "n": 7190
+    },
+    {
+      "source_key": "samehadaku",
+      "status": "PENDING",
+      "n": 1198
+    },
+    {
+      "source_key": "samehadaku",
+      "status": "VERIFIED",
+      "n": 7506
+    }
+  ],
+  "topEpisodeErrors": [],
+  "hiddenReasons": [
+    {
+      "reason": "episodes not verified",
+      "n": 4894
+    },
+    {
+      "reason": "no episodes",
+      "n": 1598
+    },
+    {
+      "reason": "no title/poster",
+      "n": 785
+    },
+    {
+      "reason": "blocked",
+      "n": 569
+    },
+    {
+      "reason": "no type",
+      "n": 140
+    },
+    {
+      "reason": "upcoming",
+      "n": 17
+    }
+  ],
+  "episodeCompleteness": [
+    {
+      "complete": 1588,
+      "partial": 917,
+      "unknown_total": 43,
+      "verified_episodes": 29384,
+      "expected_episodes": 40329
+    }
+  ],
+  "biggestEpisodeGaps": [
+    {
+      "id": "j57dfb0nje7h09gptf17nac5xd8mzbfw",
+      "title": "One Piece",
+      "total_episodes": 1163,
+      "verified": 83
+    },
+    {
+      "id": "j574js7vffwfgxe07dmy2942s98mzf37",
+      "title": "Ni Tian Zhizun (Against The Sky Supreme)",
+      "total_episodes": 580,
+      "verified": 2
+    },
+    {
+      "id": "j57ax2nvvtptevs35hewgq6m1h8mzgvw",
+      "title": "Jue Shi Wu Hun",
+      "total_episodes": 440,
+      "verified": 1
+    },
+    {
+      "id": "j573zaj4x9ah4p220af618t06d8mzbdz",
+      "title": "[BD] Boruto: Naruto Next Generations",
+      "total_episodes": 293,
+      "verified": 1
+    },
+    {
+      "id": "j57ef0rdyy8dn3wt5e0tdm4nj58mzj57",
+      "title": "Douluo Dalu II: Jueshi Tangmen (Soul Land 2: The Peerless Tang Clan)",
+      "total_episodes": 202,
+      "verified": 1
+    },
+    {
+      "id": "j5738s1pqmb62avf4xv793kpa18mz03t",
+      "title": "Mushen Ji (Tales of Herding Gods)",
+      "total_episodes": 114,
+      "verified": 13
+    },
+    {
+      "id": "j57f1e9qex6jse06dkcthpmcq18my67m",
+      "title": "Fangyu Quan Kai (Defense Fully Open)",
+      "total_episodes": 60,
+      "verified": 1
+    },
+    {
+      "id": "j578934xw2ef9ma96h9gh0fqw58mz7jv",
+      "title": "Wo Kao Chongzhi Dang Wudi (Make Money To Be King)",
+      "total_episodes": 60,
+      "verified": 1
+    },
+    {
+      "id": "j5741pb94ve059e1trng5fqt9h8mywp0",
+      "title": "Yi Nian Yong Heng 3rd Season (A Will Eternal 3rd Season)",
+      "total_episodes": 59,
+      "verified": 1
+    },
+    {
+      "id": "j57asvxx5kkatdg99fkkz1zdsn8mz1s9",
+      "title": "Digimon Adventure:",
+      "total_episodes": 67,
+      "verified": 13
+    },
+    {
+      "id": "j57dh05hhezk7ee44bf045159n8my2jy",
+      "title": "Yi Nian Yong Heng 2nd Season (A Will Eternal 2nd Season)",
+      "total_episodes": 54,
+      "verified": 1
+    },
+    {
+      "id": "j57dtg0tzwgfqgnddkfc1154bs8mzkv2",
+      "title": "Jian Yu Feng Yun 2nd Season (The Legend of Sword Domain 2nd Season)",
+      "total_episodes": 52,
+      "verified": 1
+    },
+    {
+      "id": "j579ee54gmmap0ct5xpjxh88098myzqn",
+      "title": "Shixiong A Shixiong: Nian Fan 2 (Big Brother 4th Season)",
+      "total_episodes": 52,
+      "verified": 1
+    },
+    {
+      "id": "j577dbkz3696rz5sk9rpmwk5ex8mycc5",
+      "title": "Diamond no Ace: Act II",
+      "total_episodes": 52,
+      "verified": 1
+    },
+    {
+      "id": "j571kyvvy7cgdxgsg03zst374d8mzrgy",
+      "title": "San Xiuzhi Wang (King of Casual Cultivators)",
+      "total_episodes": 52,
+      "verified": 1
+    }
+  ],
+  "streamStats": [
+    {
+      "total": 32689,
+      "active": 30537,
+      "stale": 2152,
+      "embed": 30537,
+      "direct_only": 0
+    }
+  ],
+  "streamCoverage": [
+    {
+      "episodes_with_stream": 29675,
+      "episodes_without_stream": 0
+    }
+  ],
+  "streamServerMix": [
+    {
+      "server": "blogger",
+      "n": 13471
+    },
+    {
+      "server": "filedon",
+      "n": 10505
+    },
+    {
+      "server": "kuramadrive",
+      "n": 1221
+    },
+    {
+      "server": "yourupload",
+      "n": 1080
+    },
+    {
+      "server": "Video",
+      "n": 662
+    },
+    {
+      "server": "playdesu",
+      "n": 496
+    },
+    {
+      "server": "oploverz",
+      "n": 369
+    },
+    {
+      "server": "desuwatch",
+      "n": 367
+    },
+    {
+      "server": "mega (mega.nz)",
+      "n": 277
+    },
+    {
+      "server": "filelions",
+      "n": 221
+    },
+    {
+      "server": "<iframe",
+      "n": 220
+    },
+    {
+      "server": "otakuwatch",
+      "n": 196
+    }
+  ],
+  "windowHours": 3,
+  "recentJobs": [
+    {
+      "source_key": "animeindo",
+      "type": "detail",
+      "status": "DONE",
+      "n": 150
+    },
+    {
+      "source_key": "animeindo",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 59
+    },
+    {
+      "source_key": "animeindo",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 2
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "DONE",
+      "n": 77
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 109
+    },
+    {
+      "source_key": "animeindo",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 2069
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "FAILED",
+      "n": 3
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 1
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "DONE",
+      "n": 20
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 40
+    },
+    {
+      "source_key": "kuramanime",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 199
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "DONE",
+      "n": 47
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "FAILED",
+      "n": 24
+    },
+    {
+      "source_key": "kuronime",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 75
+    },
+    {
+      "source_key": "kuronime",
+      "type": "discover",
+      "status": "DONE",
+      "n": 7
+    },
+    {
+      "source_key": "kuronime",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 3
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "DONE",
+      "n": 16
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 106
+    },
+    {
+      "source_key": "kuronime",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 382
+    },
+    {
+      "source_key": "oploverz",
+      "type": "detail",
+      "status": "DONE",
+      "n": 87
+    },
+    {
+      "source_key": "oploverz",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 19
+    },
+    {
+      "source_key": "oploverz",
+      "type": "discover",
+      "status": "DONE",
+      "n": 3
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "DONE",
+      "n": 3
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 170
+    },
+    {
+      "source_key": "oploverz",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 114
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 350
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 2
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "DONE",
+      "n": 1
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 1
+    },
+    {
+      "source_key": "otakudesu",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 125
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "detail",
+      "status": "DONE",
+      "n": 81
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "detail",
+      "status": "QUEUED",
+      "n": 65
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "discover",
+      "status": "QUEUED",
+      "n": 7
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "DONE",
+      "n": 16
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "FAILED",
+      "n": 84
+    },
+    {
+      "source_key": "samehadaku",
+      "type": "verify",
+      "status": "QUEUED",
+      "n": 45
+    }
+  ],
+  "sourceHealth": [
+    {
+      "source_key": "animeindo",
+      "done": 227,
+      "failed": 109,
+      "retrying": 0
+    },
+    {
+      "source_key": "samehadaku",
+      "done": 97,
+      "failed": 84,
+      "retrying": 57
+    },
+    {
+      "source_key": "oploverz",
+      "done": 93,
+      "failed": 170,
+      "retrying": 114
+    },
+    {
+      "source_key": "kuronime",
+      "done": 70,
+      "failed": 130,
+      "retrying": 43
+    },
+    {
+      "source_key": "kuramanime",
+      "done": 20,
+      "failed": 43,
+      "retrying": 194
+    },
+    {
+      "source_key": "otakudesu",
+      "done": 1,
+      "failed": 1,
+      "retrying": 365
+    }
+  ],
+  "eta": {
+    "target": 7000,
+    "playableNow": 2548,
+    "remaining": 4452,
+    "windowHours": 3,
+    "throughputJobsPerHour": 169.3,
+    "playablePerHour": 13.9,
+    "hoursToTarget": 319.4,
+    "samples": 8
+  },
+  "history": [
+    {
+      "at": "2027-01-02T15:18:43.021Z",
+      "playable": 2465
+    },
+    {
+      "at": "2027-01-02T16:13:24.827Z",
+      "playable": 2516
+    },
+    {
+      "at": "2027-01-02T17:01:28.763Z",
+      "playable": 2511
+    },
+    {
+      "at": "2027-01-02T18:21:25.474Z",
+      "playable": 2510
+    },
+    {
+      "at": "2027-01-02T19:10:30.265Z",
+      "playable": 2506
+    },
+    {
+      "at": "2027-01-02T20:26:24.769Z",
+      "playable": 2562
+    },
+    {
+      "at": "2027-01-02T20:28:01.484Z",
+      "playable": 2562
+    },
+    {
+      "at": "2027-01-02T21:15:56.722Z",
+      "playable": 2548
+    }
+  ]
+}
