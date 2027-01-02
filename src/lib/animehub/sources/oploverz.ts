@@ -211,9 +211,14 @@ export class OploverzAdapter implements AnimeSourceAdapter {
     }
 
     // Cadangan: baca HTML halaman episode (tema lama yang masih hidup).
+    // URL lama di database bisa menunjuk domain yang sudah pindah, jadi
+    // bangun ulang URL-nya dari domain aktif agar halaman tetap terbaca.
     if (candidates.length === 0) {
       onProgress?.("membaca halaman episode Oploverz");
-      const html = await this.client.requestText(episodeUrl, {
+      const htmlUrl = parsed
+        ? `${OPLOVERZ_SITE_URL}/series/${encodeURIComponent(parsed.slug)}/episode/${encodeURIComponent(parsed.number)}`
+        : episodeUrl;
+      const html = await this.client.requestText(htmlUrl, {
         headers: { referer: `${OPLOVERZ_SITE_URL}/` },
       });
       cheerio.load(html);

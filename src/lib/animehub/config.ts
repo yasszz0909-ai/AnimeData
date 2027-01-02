@@ -31,7 +31,7 @@ export const OTAKUDESU_ALLOWED_IMAGE_HOSTS = new Set([
   "cdn.otakudesu.or.at",
 ]);
 
-export const OPLOVERZ_SITE_URL = envUrl("OPLOVERZ_SITE_URL", "https://aku.oploverz.diy");
+export const OPLOVERZ_SITE_URL = envUrl("OPLOVERZ_SITE_URL", "https://oploverz.xin");
 export const OPLOVERZ_API_URL = envUrl(
   "OPLOVERZ_API_URL",
   "https://backapi.oploverz.ac",
