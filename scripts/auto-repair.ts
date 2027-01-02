@@ -359,6 +359,38 @@ async function reviveExhaustedJobs(client: Client, max: number): Promise<void> {
   }
 }
 
+/**
+ * Episode bernomor < 1 (misal "episode-000" prolog) menahan seluruh judul
+ * sebagai HIDDEN. Tandai sebagai spesial supaya nomor reguler tetap bersih
+ * tanpa menghapus stream yang sudah terverifikasi.
+ */
+async function markInvalidNumberEpisodesSpecial(client: Client, max: number): Promise<void> {
+  const category = "episode_number_invalid";
+  const out = outcome(category);
+  const rows = await client.execute({
+    sql: `SELECT id FROM episodes
+          WHERE is_special = 0 AND number IS NOT NULL
+            AND (number < 1 OR number <> CAST(number AS INTEGER))
+          ORDER BY created_at ASC LIMIT ?`,
+    args: [max],
+  });
+  out.attempted = rows.rows.length;
+  for (const row of rows.rows) {
+    const id = String(row.id);
+    const updated = await client.execute({
+      sql: `UPDATE episodes SET is_special = 1, updated_at = ?
+            WHERE id = ? AND is_special = 0`,
+      args: [Date.now(), id],
+    });
+    if (updated.rowsAffected > 0) {
+      out.applied += 1;
+      await logEvent(client, category, "mark-episode-special", id, "nomor tidak valid");
+    } else {
+      out.skipped += 1;
+    }
+  }
+}
+
 /** Enqueue ulang job detail untuk anime yang bermasalah. */
 async function enqueueDetailJobs(
   client: Client,
@@ -645,6 +677,8 @@ async function main() {
             sourceStatus: String(row.source_status),
           })),
         );
+      } else if (finding.category === "episode_number_invalid") {
+        await markInvalidNumberEpisodesSpecial(client, limit);
       } else if (finding.category === "playable_without_verified") {
         const rows = await client.execute({
           sql: `SELECT a.id FROM anime a

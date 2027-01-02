@@ -232,6 +232,33 @@ export async function scanAnomalies(
     });
   }
 
+  // 4b. Episode bernomor tidak masuk akal (0 atau negatif). Nomor seperti ini
+  // membuat aturan publikasi menahan seluruh judul sebagai HIDDEN.
+  {
+    const where = `e.is_special = 0 AND e.number IS NOT NULL AND (e.number < 1 OR e.number <> CAST(e.number AS INTEGER))`;
+    const total = await count(
+      client,
+      `SELECT COUNT(*) AS n FROM episodes e WHERE ${where}`,
+    );
+    const list = await samples(
+      client,
+      `SELECT e.id AS target, a.slug || ' · ' || e.episode_key || ' · nomor ' || e.number AS detail
+       FROM episodes e JOIN anime a ON a.id = e.anime_id
+       WHERE ${where} ORDER BY e.created_at ASC LIMIT ?`,
+      [sampleLimit],
+      sampleLimit,
+    );
+    findings.push({
+      category: "episode_number_invalid",
+      label: "Episode bernomor < 1 atau pecahan",
+      severity: "warning",
+      count: total,
+      samples: list,
+      repair: "mark-episode-special",
+      destructive: false,
+    });
+  }
+
   // 5. Duplikat nomor episode reguler dalam satu anime.
   {
     const total = await count(
