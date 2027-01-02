@@ -164,11 +164,16 @@ async function tuneFromMetrics(sourceHealth: Json[]): Promise<Tuning | null> {
 
   let done = 0;
   let failed = 0;
+  let retrying = 0;
   for (const row of sourceHealth) {
     done += Number(row.done ?? 0);
     failed += Number(row.failed ?? 0);
+    // Job yang gagal dikembalikan ke QUEUED dengan last_error terisi. Tanpa
+    // angka ini laju sukses selalu terlihat ~99% padahal badai 403 bisa
+    // membuat 2/3 percobaan gagal.
+    retrying += Number(row.retrying ?? 0);
   }
-  const total = done + failed;
+  const total = done + failed + retrying;
   if (total < 50) return null; // sampel belum cukup untuk menyimpulkan
 
   const rate = done / total;
