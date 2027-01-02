@@ -281,6 +281,10 @@ export class KuramanimeAdapter implements AnimeSourceAdapter {
         cleanText(anchor.attr("title") ?? "") ||
         cleanText(card.find("img").first().attr("alt"));
       if (!title) return;
+      // Sebagian kartu rusak: anchor menunjuk nama berkas gambar
+      // (".../anime/1365/103219l.jpg") sehingga judulnya menjadi "103219l.jpg".
+      // Jangan pernah simpan baris sampah seperti itu ke katalog.
+      if (/\.(?:jpe?g|png|webp|gif|avif)$/i.test(title) || /\.[a-z0-9]{2,4}$/i.test(match[2])) return;
       const cardStatus = cleanText(card.find(".d-none span").first().text());
       const fallbackStatus = section === "completed" ? "COMPLETED" : "ONGOING";
 

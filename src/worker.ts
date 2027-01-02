@@ -265,9 +265,15 @@ async function processDiscover(job: ClaimedJob) {
   if (!adapter) throw new Error(`Sumber belum didukung: ${job.sourceKey}`);
 
   const page = await adapter.discoverPage(payload.section, pageNumber);
+  // Kartu rusak di halaman sumber kadang menautkan berkas gambar sehingga
+  // judulnya menjadi "103219l.jpg". Buang di satu titik ini agar semua
+  // adapter terlindungi dan katalog tidak terisi baris sampah.
+  const usable = page.items.filter(
+    (item) => item.title && !/\.(?:jpe?g|png|webp|gif|avif)$/i.test(item.title.trim())
+  );
   await store.upsertDiscoveryBatch({
     sourceKey: job.sourceKey,
-    items: page.items.map((item) => ({
+    items: usable.map((item) => ({
       sourceAnimeKey: item.sourceId,
       sourceUrl: item.sourceUrl,
       title: item.title,
