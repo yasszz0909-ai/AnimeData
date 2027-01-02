@@ -184,10 +184,23 @@ jobs:
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
           COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
           GAP_LIMIT: "300"
+          GAP_DEEP_PAGES: "250"
         run: |
           set +e
           npx tsx scripts/queue-episode-gaps.ts --apply
           echo "gap filler exit: $?"
+
+      - name: Antrekan katalog dari sitemap sumber
+        shell: bash
+        env:
+          ANIMEHUB_DATABASE: turso
+          TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
+          COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+          SITEMAP_LIMIT: "600"
+        run: |
+          set +e
+          npx tsx scripts/queue-sitemap-discovery.ts --apply
+          echo "sitemap discovery exit: $?"
 
       - name: Antrekan mirror stream (2+ per episode)
         shell: bash
