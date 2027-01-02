@@ -78,6 +78,9 @@ jobs:
       - name: Nilai ulang judul yang diblokir karena genre Otakudesu (perbaikan 2 Jan 2027)
         run: npx tsx scripts/repair-blocked-policy.ts --apply
 
+      - name: Perbaiki slug basi
+        run: npx tsx scripts/repair-slugs.ts
+
       - name: Hitung ulang status publikasi
         run: npx tsx scripts/recompute-publications-turso.ts
 
