@@ -36,6 +36,7 @@ type AniListMedia = {
   seasonYear?: number | null;
   genres?: string[] | null;
   studios?: { nodes?: Array<{ name?: string | null }> | null } | null;
+  startDate?: { year?: number | null; month?: number | null; day?: number | null } | null;
 };
 
 const QUERY = `query ($season: MediaSeason, $seasonYear: Int, $perPage: Int) {
@@ -51,9 +52,22 @@ const QUERY = `query ($season: MediaSeason, $seasonYear: Int, $perPage: Int) {
       seasonYear
       genres
       studios { nodes { name } }
+      startDate { year month day }
     }
   }
 }`;
+
+/** Tanggal tayang pertama (epoch ms) dari AniList startDate. */
+function firstAiredFrom(
+  startDate: { year?: number | null; month?: number | null; day?: number | null } | null | undefined
+): number | null {
+  const year = startDate?.year;
+  const month = startDate?.month;
+  const day = startDate?.day;
+  if (!year || !month || !day) return null;
+  const time = Date.UTC(year, month - 1, day);
+  return Number.isFinite(time) ? time : null;
+}
 
 function mapFormat(format: string | null | undefined): string {
   switch (format) {
@@ -164,6 +178,7 @@ for (const target of [current, upcoming]) {
     const genres = JSON.stringify(item.genres ?? []);
     const eligible =
       Boolean(poster) && type !== "" && year >= currentYear ? 1 : 0;
+    const firstAiredAt = firstAiredFrom(item.startDate);
 
     const existing = await client.execute({
       sql: "SELECT id, publication_status, poster_url, type FROM anime WHERE canonical_key = ? OR slug = ? LIMIT 1",
@@ -201,6 +216,7 @@ for (const target of [current, upcoming]) {
                   WHEN publication_status = 'PLAYABLE' THEN 'PLAYABLE'
                   WHEN ? = 1 THEN 'COMING_SOON'
                   ELSE publication_status END,
+                first_aired_at = COALESCE(first_aired_at, ?),
                 updated_at = ?
               WHERE id = ?`,
         args: [
@@ -212,6 +228,7 @@ for (const target of [current, upcoming]) {
           studio,
           genres,
           stillEligible,
+          firstAiredAt,
           now,
           row.id,
         ],
@@ -228,8 +245,8 @@ for (const target of [current, upcoming]) {
         sql: `INSERT INTO anime (
                 id, canonical_key, slug, title, title_alt, type, genres,
                 publication_status, source_status, year, season, poster_url,
-                synopsis, studio, created_at, updated_at
-              ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                synopsis, studio, first_aired_at, created_at, updated_at
+              ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         args: [
           id,
           slug,
@@ -245,6 +262,7 @@ for (const target of [current, upcoming]) {
           poster,
           synopsis,
           studio,
+          firstAiredAt,
           now,
           now,
         ],
