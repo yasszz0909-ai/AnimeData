@@ -169,6 +169,10 @@ export class SourceHttpClient {
     // Bila percobaan langsung ditolak 403, coba mirror lebih dulu daripada
     // proxy: mirror memakai IP lain dan tidak menambah beban sumber.
     let preferMirror = false;
+    // Mirror hanya dicoba sekali. Tanpa penanda ini mirror yang juga 403
+    // diulang di semua percobaan dan proxy publik tidak pernah dipakai
+    // (kuronime: mirror translate.goog 403 terus, padahal 4/6 proxy tembus).
+    let triedMirror = false;
     // Host asli dicoba lebih dulu: sebagian sumber (mis. oploverz.xin)
     // masih menyajikan data padahal domain dasarnya sudah lain. Host aktif
     // hanya dipakai sebagai cadangan ketika host asli gagal.
@@ -200,18 +204,19 @@ export class SourceHttpClient {
               if (mirror) targetUrl = mirror.url;
               else dispatcher = proxyDispatcherFor(this.sourceKey);
             } else if (attempt > 1) {
-              if (preferMirror && canMirror) {
+              if (preferMirror && canMirror && !triedMirror) {
                 mirror = mirrorFor(activeUrl);
                 if (mirror) targetUrl = mirror.url;
               }
               if (!mirror) {
                 dispatcher = proxyDispatcherFor(this.sourceKey);
-                if (!dispatcher && canMirror) {
+                if (!dispatcher && canMirror && !triedMirror) {
                   mirror = mirrorFor(activeUrl);
                   if (mirror) targetUrl = mirror.url;
                 }
               }
             }
+            if (mirror) triedMirror = true;
 
             const response = await fetch(targetUrl, {
               ...init,
