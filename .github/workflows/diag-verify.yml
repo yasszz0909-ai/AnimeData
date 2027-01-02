@@ -42,6 +42,11 @@ jobs:
           gunzip -c data/animehub.sqlite.gz > data/animehub.sqlite
           ls -lh data/animehub.sqlite
 
+      - name: Jaga integritas database (pulihkan bila rusak)
+        uses: ./.github/actions/db-guard
+        with:
+          database: data/animehub.sqlite
+
       - name: Cari proxy publik yang bisa menjangkau sumber
         shell: bash
         run: |
