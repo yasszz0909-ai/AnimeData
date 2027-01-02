@@ -117,7 +117,15 @@ function breakerAllows(sourceKey: string): boolean {
 
 function recordSourceOutcome(sourceKey: string, ok: boolean, message?: string) {
   if (ok) {
-    breaker.delete(sourceKey);
+    // Satu sukses tidak boleh menghapus seluruh rekor gagal: saat sumber
+    // diblokir sebagian, keberhasilan sesekali membuat breaker tidak pernah
+    // terbuka (oploverz 403 ratusan kali dalam satu run). Kurangi bertahap.
+    const state = breaker.get(sourceKey);
+    if (state) {
+      state.fails = Math.max(0, state.fails - 1);
+      if (state.fails === 0) breaker.delete(sourceKey);
+      else breaker.set(sourceKey, state);
+    }
     return;
   }
   if (!message || !SOURCE_BLOCK_ERROR.test(message)) return;
