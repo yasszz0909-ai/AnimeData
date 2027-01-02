@@ -215,7 +215,7 @@ jobs:
           {
             echo "WORKER_CONCURRENCY=24"
             echo "WORKER_MAX_JOBS=4000"
-            echo "WORKER_MAX_RUNTIME_MS=5100000"
+            echo "WORKER_MAX_RUNTIME_MS=4200000"
             echo "WORKER_LEASE_MS=900000"
             echo "WORKER_MAX_ATTEMPTS=8"
             echo "SOURCE_MIN_DELAY_MS=400"
@@ -266,7 +266,7 @@ jobs:
       - name: Jalankan worker
         id: worker
         shell: bash
-        timeout-minutes: 110
+        timeout-minutes: 95
         env:
           ANIMEHUB_DATABASE: turso
           TURSO_DATABASE_URL: file:${{ github.workspace }}/data/animehub.sqlite
