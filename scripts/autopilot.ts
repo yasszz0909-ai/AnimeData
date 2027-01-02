@@ -25,6 +25,8 @@ interface State {
   lastRunAt?: string;
   lastPlayable?: number;
   lastPlayableAt?: string;
+  /** Waktu commit terakhir file last-good di branch db-backup. */
+  lastGoodAt?: string;
   /** Riwayat ringkas untuk melihat tren (disimpan maks. 240 titik). */
   history?: { at: string; playable: number; queuedVerify: number; health: string }[];
 }
@@ -271,6 +273,54 @@ async function main() {
   const runsRes = await api(`/repos/${REPO}/actions/runs?per_page=60`);
   const runsBody = runsRes && runsRes.ok ? ((await runsRes.json()) as { workflow_runs?: Json[] }) : null;
   const runs: Json[] = runsBody?.workflow_runs ?? [];
+
+  // --- Watchdog: run macet / antrean menumpuk (A4) ---------------------------
+  const stuck: string[] = [];
+  let pendingCount = 0;
+  for (const run of runs) {
+    const status = String(run.status ?? "");
+    const createdAt = Date.parse(String(run.created_at ?? ""));
+    if (status === "queued" || status === "pending" || status === "waiting") {
+      pendingCount += 1;
+    }
+    if (!Number.isFinite(createdAt)) continue;
+    const ageMinutes = (Date.now() - createdAt) / 60000;
+    if (status === "in_progress" && ageMinutes > 210) {
+      stuck.push(`${String(run.name ?? "workflow")} #${String(run.run_number ?? "")} berjalan ${ageMinutes.toFixed(0)} menit`);
+    }
+    if (
+      (status === "queued" || status === "pending" || status === "waiting") &&
+      ageMinutes > 150
+    ) {
+      stuck.push(`${String(run.name ?? "workflow")} #${String(run.run_number ?? "")} menunggu ${ageMinutes.toFixed(0)} menit`);
+    }
+  }
+  if (pendingCount > 6) {
+    stuck.push(`${pendingCount} run menunggu sekaligus`);
+  }
+  if (stuck.length) {
+    reasons.push(`watchdog: ${stuck.join(" | ")}`);
+    decisions.health = "crit";
+  }
+
+  // --- Umur backup last-good (B3) --------------------------------------------
+  const lastGoodRes = await api(
+    `/repos/${REPO}/commits?sha=db-backup&path=animehub.last-good.sqlite.gz&per_page=1`,
+  );
+  if (lastGoodRes && lastGoodRes.ok) {
+    const lastGoodCommits = (await lastGoodRes.json()) as Json[];
+    const at = Date.parse(
+      String(lastGoodCommits?.[0]?.commit?.committer?.date ?? ""),
+    );
+    if (Number.isFinite(at)) {
+      state.lastGoodAt = new Date(at).toISOString();
+      const ageHours = (Date.now() - at) / 3600000;
+      if (ageHours > 12) {
+        reasons.push(`backup last-good berumur ${ageHours.toFixed(1)} jam`);
+        if (decisions.health === "ok") decisions.health = "warn";
+      }
+    }
+  }
 
   const collectRuns = runs.filter((r) => String(r.name ?? "").startsWith("AnimeHub Collect"));
   const inFlight = collectRuns.find((r) => r.status === "in_progress" || r.status === "queued");
