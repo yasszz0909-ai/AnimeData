@@ -6,7 +6,7 @@
     "maxAttempts":  8,
     "sourceMinDelayMs":  250,
     "sourceConcurrency":  4,
-    "sourceAllowlist":  "samehadaku,otakudesu,oploverz,kuronime",
+    "sourceAllowlist":  "samehadaku,otakudesu,oploverz,kuronime,animeindo",
     "sourceBaseUrls":  {
                            "samehadaku":  "https://samehadaku.li",
                            "oploverz":  "https://oploverz.xin",
