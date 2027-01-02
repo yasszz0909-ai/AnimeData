@@ -27,6 +27,8 @@ interface State {
   lastPlayableAt?: string;
   /** Waktu commit terakhir file last-good di branch db-backup. */
   lastGoodAt?: string;
+  /** Terakhir kali laporan mingguan dibuka. */
+  lastWeeklyAt?: string;
   /** Riwayat ringkas untuk melihat tren (disimpan maks. 240 titik). */
   history?: { at: string; playable: number; queuedVerify: number; health: string }[];
 }
@@ -565,6 +567,35 @@ async function main() {
 
   state.lastHealth = decisions.health;
   state.lastRunAt = decisions.at;
+
+  // --- Laporan mingguan (E4) ------------------------------------------------
+  const lastWeeklyAt = state.lastWeeklyAt ? Date.parse(state.lastWeeklyAt) : 0;
+  if (Date.now() - lastWeeklyAt >= 7 * 24 * 3600000) {
+    const weekAgo = Date.now() - 7 * 24 * 3600000;
+    const points = history.filter((point) => Date.parse(point.at) >= weekAgo);
+    const firstPoint = points[0];
+    const lastPoint = history[history.length - 1];
+    const growth = firstPoint && lastPoint ? lastPoint.playable - firstPoint.playable : 0;
+    const body = [
+      `Ringkasan 7 hari terakhir (${points.length} titik data).`,
+      "",
+      `- PLAYABLE: ${firstPoint ? firstPoint.playable : playable} → ${lastPoint ? lastPoint.playable : playable} (${growth >= 0 ? "+" : ""}${growth})`,
+      `- Antrean verify saat ini: ${queuedVerify}`,
+      `- Kesehatan terakhir: ${decisions.health}`,
+      `- Alasan terbaru: ${reasons.length ? reasons.join("; ") : "(tidak ada)"}`,
+      "",
+      "Dibuat otomatis oleh autopilot AnimeData.",
+    ].join("\n");
+    if (DRY_RUN) {
+      console.log("[dry-run] laporan mingguan siap dibuat");
+    } else {
+      const weeklyNumber = await createIssue(
+        `Ringkasan mingguan AnimeData — ${new Date().toISOString().slice(0, 10)}`,
+        body,
+      );
+      if (weeklyNumber) state.lastWeeklyAt = new Date().toISOString();
+    }
+  }
 
   // --- Keluaran -------------------------------------------------------------
   const outDir = process.env.AUTOPILOT_OUT || join(process.cwd(), "reports", "autopilot");

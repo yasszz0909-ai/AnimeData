@@ -70,6 +70,28 @@ async function main() {
     GROUP BY source_key, type, status
   `);
 
+  const queuePriority = await rows(`
+    SELECT
+      SUM(CASE WHEN a.id IS NOT NULL
+                AND COALESCE(a.regular_episode_count, 0) > 0
+                AND COALESCE(a.verified_episode_count, 0) >= COALESCE(a.regular_episode_count, 0) - 1
+               THEN 1 ELSE 0 END) AS near_complete,
+      SUM(CASE WHEN COALESCE(a.verified_episode_count, 0) = 0 THEN 1 ELSE 0 END) AS no_verified,
+      COUNT(*) AS total
+    FROM jobs j
+    LEFT JOIN anime a ON a.id = json_extract(j.payload, '$.animeId')
+    WHERE j.status = 'QUEUED' AND j.type = 'verify'
+  `);
+
+  const deadLetter = await rows(`
+    SELECT source_key, COUNT(*) AS n
+    FROM jobs
+    WHERE status = 'FAILED' AND COALESCE(requeue_count, 0) >= 3
+    GROUP BY source_key
+    ORDER BY n DESC
+    LIMIT 10
+  `);
+
   const episodesBySource = await rows(`
     SELECT es.source_key AS source_key, e.status AS status, COUNT(DISTINCT e.id) AS n
     FROM episode_sources es
@@ -202,6 +224,8 @@ async function main() {
     jobs,
     jobErrors,
     jobAges,
+    queuePriority: queuePriority[0] ?? null,
+    deadLetter,
     episodesBySource,
     topEpisodeErrors,
     hiddenReasons,
