@@ -60,5 +60,43 @@ for (const row of rows) {
   if (row.year === null) filledYear += 1;
 }
 
-console.log(JSON.stringify({ dryRun, candidates: rows.length, filled, filledYear }));
+// --- airing_day untuk judul yang sedang berjalan ---------------------------
+// Rilis mingguan biasanya jatuh pada hari yang sama dengan tanggal tayang
+// pertama, jadi ini tebakan terbaik yang tersedia tanpa panggilan jaringan.
+const ongoing = await client.execute({
+  sql: `SELECT id, first_aired_at FROM anime
+        WHERE source_status = 'ONGOING'
+          AND airing_day IS NULL
+          AND first_aired_at IS NOT NULL`,
+});
+const ongoingRows = ongoing.rows as unknown as Array<{
+  id: string;
+  first_aired_at: number;
+}>;
+let filledDay = 0;
+for (const row of ongoingRows) {
+  const epoch = Number(row.first_aired_at);
+  if (!Number.isFinite(epoch) || epoch <= 0) continue;
+  const epochMs = epoch < 1e12 ? epoch * 1000 : epoch;
+  // 0 = Senin ... 6 = Minggu (sama dengan cara sync-schedule menyimpannya).
+  const airingDay = (new Date(epochMs).getUTCDay() + 6) % 7;
+  if (!dryRun) {
+    await client.execute({
+      sql: `UPDATE anime SET airing_day = ? WHERE id = ? AND airing_day IS NULL`,
+      args: [airingDay, row.id],
+    });
+  }
+  filledDay += 1;
+}
+
+console.log(
+  JSON.stringify({
+    dryRun,
+    candidates: rows.length,
+    filled,
+    filledYear,
+    airingDayCandidates: ongoingRows.length,
+    filledDay,
+  })
+);
 client.close();
